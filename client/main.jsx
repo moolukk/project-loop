@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api, writeClipboard } from './api.js';
 import { Overview, taskPhase } from './Overview.jsx';
+import { DeskPreview } from './DeskPreview.jsx';
 import { Imprint, Wordmark } from './Imprint.jsx';
 import '@fontsource/instrument-serif/latin-400.css';
 import '@fontsource/instrument-serif/latin-400-italic.css';
@@ -577,6 +578,7 @@ function Workspace() {
   if (!me) return <Login config={config} onLogin={login} error={error} invited={Boolean(invite && sessionStorage.getItem('loop-invite') === invite)} />;
   const current = project?.id === projectId ? project : null;
   const task = current?.tasks.find(item => item.id === taskId);
+  const desk = new URLSearchParams(location.search).get('desk');
   const close = () => open(null);
   let dialog;
   if (modal?.type === 'project') dialog = <Modal title="创建项目" close={close}>
@@ -654,6 +656,7 @@ function Workspace() {
           view === 'task' && task ? <><div className="task-path"><button onClick={() => showLocation(projectId, 'overview')}><ArrowLeft size={14}/>{current.name}</button>
             <label>切换任务<ChevronDown size={13}/><select aria-label="切换任务" value={task.id} onChange={e => selectTask(e.target.value)}>{current.tasks.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label></div>
             <TaskView notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /></> :
+          (desk === 'relay' || desk === 'proof') ? <DeskPreview key={projectId} mode={desk} project={current} who={id => name(current,id)} open={open} selectTask={selectTask}/> :
           <Overview key={projectId} who={id => name(current, id)} me={me} project={current} open={open} selectTask={selectTask} /> :
           <section className="overview empty-project"><Folder size={25} /><h1>{fetching || projectId ? '正在载入项目…' : '创建你的第一个项目'}</h1>
             {!fetching && !projectId && <><p className="muted">从一个清楚的项目目标开始，再邀请同事和 Agent 加入。</p><Button variant="primary" icon={Plus} onClick={() => open({ type: 'project' })}>创建项目</Button></>}</section>}

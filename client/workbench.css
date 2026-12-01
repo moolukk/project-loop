@@ -26,7 +26,7 @@
   width: var(--measure); margin: 0 auto; display: flex; align-items: center;
   min-height: 72px; gap: clamp(18px, 4vw, 62px); border-bottom: 1px solid var(--line);
 }
-.workspace-switch, .work-nav button, .bar-end button, .collaboration-print button,
+.workspace-switch, .work-nav button, .bar-end button,
 .task-filters button, .task-entry, .document-title, .origin-link, .task-path button, .project-options button {
   appearance: none; border: 0; background: transparent; color: inherit;
 }
@@ -55,20 +55,12 @@
 .workspace h1, .workspace h2, .workspace h3 { font-family: inherit; color: var(--ink); }
 .desk-intro h1 { margin: 0; font-weight: 580; font-size: clamp(38px,5.35vw,76px); line-height: 1.08; letter-spacing: -.043em; text-wrap: balance; }
 .project-goal { font-size: clamp(14px,1.35vw,17px); line-height: 1.72; color: var(--muted); margin-top: 15px; white-space: pre-wrap; }
-.project-byline { margin-top: 22px; color: var(--quiet); display: flex; align-items: center; gap: 9px; font-size: 12px; flex-wrap: wrap; }
 .workspace time { color: inherit; }
 .collaboration-print { margin: 0; width: 100%; justify-self: end; max-width: 465px; }
 .project-threads { width: 100%; height: auto; display: block; }
-.collaboration-print figcaption { text-align: right; }
-.collaboration-print button { color: var(--quiet); padding: 5px 0; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
-.collaboration-print button:hover { color: var(--ink); }
-.ink-key { display: inline-block; width: 13px; height: 3px; border-radius: 60% 25%; transform: rotate(-16deg); }
-.human-ink { background: var(--human-ink); }
-.agent-ink { background: var(--agent-ink); margin-inline-start: 8px; }
 .desk-columns { display: grid; grid-template-columns: minmax(0,1.45fr) minmax(0,1fr); gap: clamp(36px,7vw,106px); align-items: start; }
 .section-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
 .section-line h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 22px; letter-spacing: -.035em; font-weight: 620; }
-.section-line h2 small { color: var(--quiet); font-size: 13px; letter-spacing: 0; font-weight: 450; }
 .add-task { display: inline-flex; align-items: center; gap: 4px; border: 0; border-radius: 999px; min-height: 34px; padding: 6px 14px; font-size: 12px; font-weight: 580; color: var(--accent-text); background: var(--accent-fill); }
 .add-task:hover { background: var(--human-ink); color: var(--canvas); }
 .task-filters { margin: 15px 0 2px; display: flex; align-items: center; gap: 20px; }
@@ -171,10 +163,6 @@
   .desk-intro { grid-template-columns: minmax(0,1.5fr) minmax(0,.72fr); gap: 9px; padding: 32px 0; }
   .desk-intro h1 { font-size: clamp(32px,8vw,44px); }
   .project-goal { font-size: 13px; margin-top: 9px; }
-  .project-byline { margin-top: 12px; gap: 5px; font-size: 11px; }
-  .collaboration-print button { font-size: 10px; gap: 3px; }
-  .ink-key { width: 8px; }
-  .agent-ink { margin-inline-start: 4px; }
   .desk-columns { grid-template-columns: minmax(0,1fr); gap: 24px; }
   .task-filters { margin-top: 6px; }
   .task-entry { padding-block: 13px; gap: 7px; }

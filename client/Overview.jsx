@@ -31,18 +31,14 @@ export function Overview({ project, me, open, selectTask, who }) {
       <div className="intro-copy">
         <h1>{project.name}</h1>
         {project.description && <p className="project-goal">{project.description}</p>}
-        <p className="project-byline"><span>{who(project.ownerId)} 发起</span><span aria-hidden="true">·</span>
-          <time dateTime={project.createdAt}>{new Date(project.createdAt).getFullYear()}年{date.format(new Date(project.createdAt))}</time></p>
       </div>
       <figure className="collaboration-print">
         <ProjectThreads seed={project.id} humans={humans} agents={agents}/>
-        <figcaption><button onClick={() => open({ type: 'people' })} aria-label="查看协作成员">
-          <i className="ink-key human-ink"/>人 {humans}<i className="ink-key agent-ink"/>Agent {agents}</button></figcaption>
       </figure>
     </header>
     <div className="desk-columns">
       <section className="task-index" aria-labelledby="tasks-title">
-        <div className="section-line"><h2 id="tasks-title">任务 <small>{rows.length}</small></h2>
+        <div className="section-line"><h2 id="tasks-title">任务</h2>
           <button className="add-task" onClick={() => open({ type: 'task' })}><Plus size={16}/>新建任务</button></div>
         <div className="task-filters" role="group" aria-label="筛选任务">{['全部','我负责','待验收'].map(label =>
           <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label}</button>)}</div>
@@ -59,7 +55,7 @@ export function Overview({ project, me, open, selectTask, who }) {
         })}</ul> : <p className="desk-empty">{rows.length ? '当前筛选下没有任务。' : '写下第一项任务和它的验收要求。'}</p>}
       </section>
       <section className="document-index" aria-labelledby="documents-title">
-        <div className="section-line"><h2 id="documents-title">最近交付 <small>{deliveries.length}</small></h2></div>
+        <div className="section-line"><h2 id="documents-title">最近交付</h2></div>
         {deliveries.length ? <ul className="document-list">{deliveries.slice(-6).reverse().map(item =>
           <li key={item.id} data-author={authorKinds.get(item.actorId)}><div className="document-meta"><FileText size={14}/><span>{who(item.actorId)}</span>
             <span aria-hidden="true">·</span><time dateTime={item.createdAt}>{date.format(new Date(item.createdAt))}</time></div>
