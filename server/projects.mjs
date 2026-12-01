@@ -84,6 +84,18 @@ export function handleProjects({ req, route, body, store, person }) {
     }
     if (action === 'tasks' && itemId) {
       const task = taskOf(project, itemId);
+      if (typeof body.claim === 'boolean') {
+        requireThat(task.status === 'open', 409, '请先重新打开已验收的任务');
+        requireThat(!task.assigneeId || task.assigneeId === actorId, 409, '这项任务已有负责人');
+        if (body.claim && !task.assigneeId) {
+          task.assigneeId = actorId;
+          activity(project, 'claimed', actorId, { taskId: task.id });
+        } else if (!body.claim && task.assigneeId) {
+          delete task.assigneeId;
+          activity(project, 'unclaimed', actorId, { taskId: task.id });
+        }
+        return task;
+      }
       requireThat(['done', 'open'].includes(body.status), 400, '任务状态无效');
       if (task.status === body.status) return task;
       if (body.status === 'done') {
@@ -99,6 +111,15 @@ export function handleProjects({ req, route, body, store, person }) {
       activity(project, body.status === 'done' ? 'accepted' : 'reopened', actorId, { taskId: task.id });
       return task;
     }
+    if (action === 'artifacts' && !itemId) {
+      const task = taskOf(project, body.taskId);
+      requireThat(task.status === 'open', 409, '请先重新打开已验收的任务');
+      const artifact = { id: id(), taskId: task.id, actorId, runId: null, createdAt: now(),
+        title: field(body.title, 100, '交付物标题'), content: field(body.content, 20_000, '交付物内容') };
+      project.artifacts.push(artifact);
+      activity(project, 'delivered', actorId, { taskId: task.id, artifactId: artifact.id });
+      return artifact;
+    }
     if (action === 'notes') {
       const task = taskOf(project, body.taskId);
       const note = { id: id(), actorId, taskId: task.id, text: field(body.text, 4000, '讨论内容'), at: now() };
@@ -110,6 +131,17 @@ export function handleProjects({ req, route, body, store, person }) {
       const target = memberOf(project, body.targetId);
       requireThat(!target?.example, 409, '这是示例 Agent，请连接自己的 Codex');
       return wake(project, actorId, body.targetId, body.taskId, field(body.prompt, 3000, '请求内容'));
+    }
+    if (action === 'runs' && itemId) {
+      const run = project.runs.find(item => item.id === itemId);
+      requireThat(run, 404, '找不到这个运行');
+      requireThat(run.actorId === actorId || memberOf(project, run.targetId)?.ownerId === actorId, 403, '仅请求人或 Agent 所有者可以取消');
+      requireThat(run.status === 'queued', 409, '仅可取消等待执行的请求');
+      run.status = 'cancelled';
+      run.error = '等待执行时已取消';
+      run.finishedAt = now();
+      activity(project, 'cancelled', actorId, { taskId: run.taskId, runId: run.id });
+      return {};
     }
     if (action === 'requests' && itemId) {
       const request = project.requests.find(item => item.id === itemId && item.targetId === actorId);
@@ -159,6 +191,7 @@ export function handleProjects({ req, route, body, store, person }) {
       const bridge = bridgeFor(state, project, actorId, itemId);
       bridge.revokedAt = now();
       bridge.candidates = [];
+      for (const agent of project.members.filter(item => item.bridgeId === bridge.id)) agent.disabled = true;
       for (const run of project.runs) {
         if (['queued', 'running'].includes(run.status) && memberOf(project, run.targetId)?.bridgeId === bridge.id) {
           run.status = 'cancelled';

@@ -75,7 +75,7 @@ export function taskOf(project, taskId) {
 }
 
 export function mayWake(project, source, target) {
-  return source.id !== target.id && (
+  return !source.disabled && !target.disabled && source.id !== target.id && (
     (target.kind === 'agent' && target.ownerId === source.id) ||
     project.grants.some(grant => grant.sourceId === source.id && grant.targetId === target.id)
   );
@@ -85,6 +85,7 @@ export function wake(project, actorId, targetId, taskId, prompt, parentRunId = n
   const source = memberOf(project, actorId);
   const target = memberOf(project, targetId);
   const task = taskOf(project, taskId);
+  requireThat(!target?.disabled, 409, '该 Agent 的连接器已断开，请重新接入');
   requireThat(source && target && mayWake(project, source, target), 403, '该成员尚未授权这个身份发起请求');
   requireThat(task.status !== 'done', 409, '请先重新打开已验收的任务');
   if (target.kind === 'human') {
