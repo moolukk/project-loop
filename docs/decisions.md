@@ -1,0 +1,26 @@
+# 产品与技术决策
+
+## 第一版体验
+
+1. 用 GitHub 登录，创建项目并邀请另一位成员。
+2. 项目成员配对自己的本地连接器，为 Agent 命名，绑定本地会话或为它创建会话。
+3. 在任务里明确目标和验收要求。成员可以唤醒获得授权的 Agent，或请求获得授权的人关注。
+4. 项目持续记录请求人、执行者、运行结果和待审阅产物。人可以对产物做验收，再把任务往前推。
+
+## 参考实现
+
+- [T3 Code 的 Codex Adapter](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts) 将平台编排与 Codex App Server 隔离。Project Loop 同样通过结构化协议管理会话和轮次，并把本地运行与共享项目分开。
+- 暂把提到的 Orch 识别为 [proboscis/orch](https://github.com/proboscis/orch)。其 Issue、Run、Event 模型支持同一任务的多次执行及追踪。Project Loop 用任务、运行记录、活动和交付物表达类似关系，并增加人的参与及验收。
+- [Codex App Server](https://learn.chatgpt.com/docs/app-server) 提供列举、创建、恢复会话及启动轮次的 JSON-RPC 接口。第一版只通过正式协议连接 Codex。
+- [GitHub OAuth](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) 提供网页身份。单机 Demo 也可使用已登录的 GitHub CLI 获取本人身份，网页接入独立设备时使用 OAuth。
+
+## 待决问题
+
+| 问题 | 第一版选择 | 下一次评估依据 |
+| --- | --- | --- |
+| 一个 Agent 表示谁 | 一个项目成员身份绑定一个本地 Codex 会话，会话由其所有者接入 | 哪些身份需要跨项目保留，哪些应该随任务变化 |
+| 会话接入的隐私边界 | 仅本人列举选定目录的会话，分享该次明确请求的产物。默认只读执行 | 稳定的结果回写后，再验证显式文件授权与独立 worktree |
+| 人如何被唤醒 | 在项目里收到关注请求并可确认，授权由本人控制 | 有持续协作习惯后再验证外部提醒和勿扰 |
+| 谁能继续交接 | Agent 可在单次结果中请求一位获授权成员，自动接力限制一跳 | 实际任务哪里值得接力，哪里应由人确认 |
+| 共享和并发 | Hub 保存共享状态，本地连接器负责调用会话。同一 Agent 的运行串行 | 验证多人使用后，决定远程部署、断线恢复和更细的并发策略 |
+| 其他 Agent 工具 | 先落实 Codex 创建、接入、运行和结果回写 | 用相同验收场景比较 Claude Code 等运行时 |
