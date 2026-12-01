@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Bell, Check, ChevronDown, ChevronRight,
-  Circle, Code2, Copy, FileText, Folder, GitFork, LayoutGrid, Link2, ListFilter,
-  MessageSquare, Plus, Radio, Terminal, User, UserPlus, X, Zap,
+  Code2, Copy, FileText, Folder, GitFork, Link2, ListFilter,
+  MessageSquare, Plus, Radio, Terminal, User, UserPlus, Users, X, Zap,
 } from 'lucide-react';
 import { api, writeClipboard } from './api.js';
 import { Overview, taskPhase } from './Overview.jsx';
@@ -12,6 +12,7 @@ import '@fontsource/instrument-serif/latin-400.css';
 import '@fontsource/instrument-serif/latin-400-italic.css';
 import './styles.css';
 import './edition.css';
+import './workbench.css';
 
 const clock = value => value ? new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '';
 const member = (project, id) => project.members.find(item => item.id === id);
@@ -242,25 +243,22 @@ function TaskView({ project, task, me, runAction, open, notify }) {
   </section>;
 }
 
-function Sidebar({ projects, project, task, view, me, selectProject, selectTask, setView, open, logout }) {
-  return <aside className="sidebar">
-    <div className="sidebar-top"><Logo /><button className="icon-button add-project" aria-label="创建项目" title="创建项目" onClick={() => open({ type: 'project' })}><Plus size={18} /></button></div>
-    <div className="project-picker"><span className="project-icon"><Folder size={16} /></span>
-      <select aria-label="选择项目" value={project?.id || ''} onChange={event => selectProject(event.target.value)}>
-        {!project && <option value="">选择项目</option>}{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select><ChevronDown size={14} /></div>
-    {project && <div className="sidebar-scroll">
-      <div className="sidebar-section"><span>工作台</span></div>
-      <button className={`nav-row ${view === 'overview' ? 'selected' : ''}`} onClick={() => setView('overview')}><LayoutGrid size={16} /> 项目概览</button>
-      <button className={`nav-row ${view === 'activity' ? 'selected' : ''}`} onClick={() => setView('activity')}><Radio size={16} /> 活动记录</button>
-      <div className="sidebar-section tasks-section"><span>项目任务</span><button className="icon-button" aria-label="新建任务" title="新建任务" onClick={() => open({ type: 'task' })}><Plus size={16} /></button></div>
-      {project.tasks.map(item => <button key={item.id} className={`nav-row task-nav ${view === 'task' && item.id === task?.id ? 'selected' : ''}`} onClick={() => selectTask(item.id)}>
-        {item.status === 'done' ? <Check size={15} className="green-text" /> : <Circle size={13} />}
-        <span>{item.title}</span>{view === 'task' && item.id === task?.id && <ChevronRight size={14} />}
-      </button>)}
-    </div>}
-    <div className="sidebar-bottom"><Avatar participant={me} /><span><strong>{me.name}</strong><small>{me.provider === 'github' ? '@' + me.login : '演示身份'}</small></span><button className="logout" onClick={logout}>退出</button></div>
-  </aside>;
+function Workbar({ project, me, view, setView, open }) {
+  const pending = project?.requests.filter(request => request.targetId === me.id && !request.acknowledgedAt).length;
+  return <header className="workbar"><div className="bar-inner">
+    <button className="workspace-switch" aria-label="切换或创建项目" aria-haspopup="dialog" title="切换或创建项目" onClick={() => open({ type: 'projects' })}>
+      <i className="loop-mark" aria-hidden="true"/><strong>Project Loop</strong><ChevronDown size={14}/></button>
+    {project && <nav className="work-nav" aria-label="项目导航">
+      <button aria-current={view !== 'activity' ? 'page' : undefined} onClick={() => setView('overview')}>项目概览</button>
+      <button aria-current={view === 'activity' ? 'page' : undefined} onClick={() => setView('activity')}>活动记录</button>
+    </nav>}
+    <div className="bar-end">
+      {project && <button className="roster-trigger" aria-label="展开项目成员" aria-haspopup="dialog" onClick={() => open({ type: 'people' })}>
+        <Users size={17}/><span>成员</span>{Boolean(pending) && <b aria-label={pending + ' 条待关注请求'}>{pending}</b>}</button>}
+      <button aria-label="我的账户" title={me.name} className="account-trigger" onClick={() => open({ type: 'account' })}>
+        <Avatar participant={me} small/><span>{me.provider === 'demo' ? '演示身份' : me.name}</span></button>
+    </div>
+  </div></header>;
 }
 
 function People({ project, me, open, selectTask, runAction }) {
@@ -268,8 +266,8 @@ function People({ project, me, open, selectTask, runAction }) {
   const humans = project.members.filter(item => item.kind === 'human');
   const agents = project.members.filter(item => item.kind === 'agent');
   return <aside className="people-panel">
-    <div className="panel-title"><div><h2>项目成员</h2><p>{project.members.length} 位成员</p></div>
-      {project.ownerId === me.id && <button className="icon-button invite" title="邀请成员" aria-label="邀请成员" onClick={() => open({ type: 'invite' })}><UserPlus size={17} /></button>}</div>
+    <div className="panel-title"><p>{project.members.length} 位成员</p>
+      {project.ownerId === me.id && <Button icon={UserPlus} onClick={() => open({ type: 'invite' })}>邀请成员</Button>}</div>
     <div className="member-group"><h3>人 <span>{humans.length}</span></h3>
       {humans.map(item => <button key={item.id} className="member-row" onClick={() => open({ type: 'member', memberId: item.id })}>
         <Avatar participant={item} /><span><strong>{item.name} {item.id === me.id && <small>你</small>}</strong><span>{item.login ? '@' + item.login : '演示成员'}</span></span><ChevronRight size={15} /></button>)}
@@ -425,7 +423,6 @@ function Workspace() {
   const [modal, open] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [layout, setLayout] = useState('');
   const [fetching, setFetching] = useState(false);
   const [invite, setInvite] = useState(() => sessionStorage.getItem('loop-invite'));
 
@@ -471,7 +468,6 @@ function Workspace() {
     setProjectId(id);
     setTaskId(task);
     setView(pane);
-    setLayout('');
   }
 
   function selectProject(id) { showLocation(id, 'overview'); }
@@ -638,24 +634,31 @@ function Workspace() {
       <Button icon={Copy} onClick={() => notify(writeClipboard(output.content), '已复制交付物')}>复制内容</Button>
     </Modal>;
   }
-  return <div className={`workspace ${layout}`}>
-    <Sidebar projects={projects} project={current} task={task} view={view} me={me} selectProject={selectProject}
-      selectTask={selectTask} setView={page => showLocation(projectId, page)} open={open} logout={logout} />
+  if (modal?.type === 'projects') dialog = <Modal title="切换项目" close={close}>
+    <div className="project-options">{projects.map(item => <button key={item.id} aria-current={item.id === projectId ? 'true' : undefined}
+      onClick={() => { selectProject(item.id); close(); }}><Folder size={17}/><strong>{item.name}</strong>{item.id === projectId && <Check size={16}/>}</button>)}</div>
+    <Button icon={Plus} onClick={() => open({ type: 'project' })}>创建项目</Button>
+  </Modal>;
+  if (modal?.type === 'account') dialog = <Modal title="我的账户" close={close}>
+    <div className="member-summary"><Avatar participant={me}/><div><strong>{me.name}</strong><p className="muted">{me.provider === 'demo' ? '演示身份' : '@' + me.login}</p></div></div>
+    <Button onClick={async () => { await logout(); close(); }}>退出</Button>
+  </Modal>;
+  if (current && modal?.type === 'people') dialog = <Modal title="项目成员" close={close}>
+    <People project={current} me={me} open={open} selectTask={id => { close(); selectTask(id); }} runAction={action}/>
+  </Modal>;
+  return <div className="workspace">
+    <Workbar project={current} me={me} view={view} setView={pane => showLocation(projectId, pane)} open={open}/>
     <div className="work-column">
-      <header className="topbar"><button className="mobile-nav icon-button" aria-label="展开项目导航" onClick={() => setLayout(layout === 'show-nav' ? '' : 'show-nav')}><LayoutGrid size={17} /></button>
-        <span className="crumb-root">项目空间</span>{current && <><ChevronRight size={14} /><strong>{current.name}</strong></>}
-        {current && <button className="mobile-people icon-button" aria-label="展开项目成员" onClick={() => setLayout(layout === 'show-people' ? '' : 'show-people')}><User size={17} /></button>}
-        {me.provider === 'demo' && <span className="demo-badge">演示</span>}
-      </header>
       <main className="work">
         {current ? view === 'activity' ? <Activity project={current} selectTask={selectTask} /> :
-          view === 'task' && task ? <TaskView notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /> :
+          view === 'task' && task ? <><div className="task-path"><button onClick={() => showLocation(projectId, 'overview')}><ArrowLeft size={14}/>{current.name}</button>
+            <label>切换任务<ChevronDown size={13}/><select aria-label="切换任务" value={task.id} onChange={e => selectTask(e.target.value)}>{current.tasks.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label></div>
+            <TaskView notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /></> :
           <Overview key={projectId} who={id => name(current, id)} me={me} project={current} open={open} selectTask={selectTask} /> :
           <section className="overview empty-project"><Folder size={25} /><h1>{fetching || projectId ? '正在载入项目…' : '创建你的第一个项目'}</h1>
             {!fetching && !projectId && <><p className="muted">从一个清楚的项目目标开始，再邀请同事和 Agent 加入。</p><Button variant="primary" icon={Plus} onClick={() => open({ type: 'project' })}>创建项目</Button></>}</section>}
       </main>
     </div>
-    {current && <People project={current} me={me} open={open} selectTask={selectTask} runAction={action} />}
     {dialog}
     {(error || notice) && <div className={`toast ${error ? 'toast-error' : ''}`} role={error ? 'alert' : 'status'}><span>{error || notice}</span><button className="icon-button" aria-label="关闭提示" onClick={() => { setError(''); setNotice(''); }}><X size={16} /></button></div>}
   </div>;
