@@ -1,8 +1,6 @@
 import {
-  activity, field, finishRun, hash, mayWake, memberOf, now, requireThat, secret, taskOf,
+  activity, expireRuns, field, finishRun, hash, mayWake, memberOf, now, requireThat, runIsOverdue, secret, taskOf,
 } from './store.mjs';
-
-const leaseMs = 5 * 60_000;
 
 export function handleWorker({ req, path, body, store }) {
   const token = req.headers.authorization?.match(/^Bearer ([\w-]{20,100})$/)?.[1];
@@ -27,13 +25,7 @@ export function handleWorker({ req, path, body, store }) {
     }
 
     if (path === '/worker/claim') {
-      for (const run of project.runs) {
-        const target = memberOf(project, run.targetId);
-        if (target?.bridgeId !== bridge.id) continue;
-        if (run.status === 'running' && Date.now() - Date.parse(run.startedAt) > leaseMs) {
-          finishRun(project, run, { error: '运行超时，结果未回传。请在本地 Codex 核对后再提交新请求。' });
-        }
-      }
+      expireRuns(project);
       if (project.runs.some(run => run.status === 'running' && memberOf(project, run.targetId)?.bridgeId === bridge.id)) return {};
       for (const run of project.runs) {
         const target = memberOf(project, run.targetId);
@@ -49,11 +41,20 @@ export function handleWorker({ req, path, body, store }) {
         run.startedAt = now();
         run.lease = secret();
         const task = taskOf(project, run.taskId);
+        const notes = project.notes.filter(note => note.taskId === task.id && run.sources?.noteIds.includes(note.id));
+        const artifact = project.artifacts.find(item => item.taskId === task.id && item.id === run.sources?.artifactId);
+        const parent = project.runs.find(item => item.taskId === task.id && item.id === run.parentRunId);
         activity(project, 'running', run.targetId, { taskId: run.taskId, runId: run.id });
         return {
           runId: run.id, lease: run.lease, threadId: target.threadId, prompt: run.prompt,
           project: { name: project.name, description: project.description },
           task: { title: task.title, brief: task.brief, acceptance: task.acceptance },
+          materials: {
+            notes: notes.map(note => ({ author: state.people[note.actorId]?.name, text: note.text })),
+            artifact: artifact ? { title: artifact.title, content: artifact.content,
+              author: state.people[artifact.actorId]?.name || memberOf(project, artifact.actorId)?.name } : null,
+            handoffSummary: parent?.summary || null,
+          },
           agentName: target.name,
           requester: state.people[run.actorId]?.name || memberOf(project, run.actorId).name,
           handoffTargets: run.parentRunId ? [] : project.members.filter(member => !member.example && mayWake(project, target, member))
@@ -67,6 +68,7 @@ export function handleWorker({ req, path, body, store }) {
       const run = project.runs.find(item => item.id === body.runId);
       const agent = run && memberOf(project, run.targetId);
       requireThat(agent?.bridgeId === bridge.id && run.lease === body.lease, 404, '找不到这个运行凭证');
+      requireThat(!run.timedOut && !runIsOverdue(run), 409, '运行已超时');
       if (path === '/worker/finish' && ['completed', 'failed'].includes(run.status)) return {};
       requireThat(run.status === 'running', 409, '运行已经停止');
       if (path === '/worker/bind') {

@@ -1,0 +1,96 @@
+/* The notebook cover, project bookplate and review stamp share two printing inks. */
+:root {
+  --ink: #202e34;
+  --muted: #566268;
+  --line: #d8d5c9;
+  --olive: #1c5067;
+  --olive-soft: #e0e9e6;
+  --canvas: #faf7ef;
+  --vermilion: #a74931;
+  background: var(--canvas);
+  color: var(--ink);
+}
+.wordmark { font: 400 37px/.9 "Instrument Serif", Georgia, serif; letter-spacing: -.05em; white-space: nowrap; }
+.wordmark em { font-weight: inherit; }
+.brand { color: var(--olive); }
+.wordmark em, .desk-heading h2::before { color: var(--vermilion); }
+.loop-imprint { display: block; width: 100%; height: auto; }
+.login { padding: clamp(20px, 5vw, 75px); display: grid; min-height: 100dvh; align-content: center; }
+.login-main { width: min(1050px, 100%); max-width: none; display: grid; grid-template-columns: 1.12fr .88fr;
+  border: 1px solid #a7aaa1; background: #fffdf5; box-shadow: 3px 3px 0 #dcd7c9, 5px 5px 0 #eeeadf, 0 18px 45px #263a3a13; }
+.book-cover { position: relative; min-width: 0; display: flex; flex-direction: column; justify-content: space-between;
+  background: #eee9d9; border-right: 1px solid #aeb5ab; padding: clamp(24px, 4vw, 53px);
+  box-shadow: inset -7px 0 13px -11px #37463d; overflow:hidden; }
+.book-cover::before { position: absolute; inset: 12px; content: ""; border: 1px solid #b8bdaf; pointer-events:none; }
+.book-cover .wordmark { display: inline-block; font-size: clamp(64px, 7.8vw, 106px); color: #143c50; }
+.book-cover .loop-imprint { margin: 14px 0; }
+.colophon { border-top: 1px solid #8a978d; padding-top: 10px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; color:#3a514f; font-size:12px; }
+.colophon strong { font: italic 22px/.95 "Instrument Serif", Georgia, serif; }
+.login-copy { align-self: center; margin: 0; padding: clamp(24px, 4vw, 49px); gap: 21px; }
+.login-copy h1 { color:var(--ink); font-family: "Songti SC","Noto Serif CJK SC",serif; font-size: clamp(25px,2.9vw,36px); font-weight: 700; letter-spacing: -.04em; }
+.login-copy .local-instructions { background: transparent; color: var(--ink); padding: 0; width: 100%; }
+.local-instructions code { padding: 10px 12px; border-left: 2px solid var(--olive); background:#eeeee6; color:#274d58; }
+.login-form { border-top:1px solid var(--line); padding-top:17px; gap:8px; }
+.button, input:not([type=checkbox]), select, textarea, .icon-button { border-radius: 4px; }
+.button.primary:hover:not(:disabled) { background: #153d50; border-color:#153d50; }
+.sidebar { background: #e9e9df; border-right: 1px solid #bcc3ba; }
+.sidebar-top { height: 80px; border-bottom:1px solid #9baaa3; margin-bottom:10px; }
+.sidebar-top .brand { padding-bottom:5px; }
+.nav-row.selected { background: #d8e4df; border-color: transparent; border-left: 2px solid var(--olive); color:#17485b; border-radius:2px; }
+.project-picker, .people-panel, .composer, .run-card { border-radius: 3px; }
+.people-panel { background: #f3f1e7; }
+.project-desk > header { position: relative; display: grid; grid-template-columns:minmax(0,1fr) minmax(110px,30%); align-items: center; gap:12px; min-height:154px;
+  border-top: 2px solid var(--ink); border-bottom: 1px solid #8f9992; padding: 13px 0 16px; }
+.project-desk > header h1, .task-top h1, .overview h1, .desk-heading h2, .panel-title h2 { font-family:"Instrument Serif","Songti SC","Noto Serif CJK SC",Georgia,serif; color: var(--ink); }
+.project-desk > header h1 { font-size: clamp(34px,4.3vw,58px); line-height:1.06; letter-spacing:-.04em; }
+.bookplate-meta { margin-top: 14px; color: var(--muted); font: 11px/1.6 ui-monospace,Menlo,monospace; }
+.desk-heading { margin-top:29px; }
+.desk-heading h2 { display:flex; align-items:center; gap:8px; font-size:19px; }
+.desk-heading h2::before { content:""; width:5px; height:14px; background:currentColor; transform:skew(-12deg); }
+.phase[data-phase=已验收], .review-by { color:var(--vermilion); }
+.phase[data-phase=已验收] { border:1px solid currentColor; padding:2px 5px; display:inline-block; transform:rotate(-2deg); border-radius:2px; }
+.avatar.agent,.file-icon,.project-icon { color:#24556b; background:#e3ebea; border-color:#cddcda; }
+.task-tabs button[aria-selected=true] { color:var(--olive); border-color: var(--olive); }
+.status-completed,.green-tag { background:#e3ebe6; color:#2c564e; }
+.acceptance { border:0; border-left:2px solid #a08b67; border-radius:0; }
+.artifact-link { background:#eef0e9; border-radius:3px; }
+.artifact-content { font: 15px/1.85 -apple-system,"PingFang SC",sans-serif; padding:16px; }
+.inputs-strip select { max-width: min(100%, 350px); }
+@media(max-width:690px) {
+  .login { padding:14px; }
+  .login-main { grid-template-columns:1fr; padding:0; }
+  .book-cover { display:grid; grid-template-columns:1fr 32%; align-items:center; padding:22px; gap:8px; border-right:0; border-bottom:1px solid #aeb5ab; }
+  .book-cover .wordmark { font-size:clamp(42px,10vw,62px); }
+  .book-cover .loop-imprint { margin:0; }
+  .colophon { grid-column: 1/-1; }
+  .login-copy { padding:23px; gap:15px; }
+  .project-desk > header { min-height:118px; grid-template-columns:minmax(0,1fr) 25%; }
+  .project-desk > header h1 { font-size:30px; }
+  .bookplate-meta { margin-top:7px; }
+}
+.task-top { padding-top: 13px; border-top: 2px solid var(--ink); }
+.task-top .tag.green-tag { color: var(--vermilion); border: 1px solid currentColor; background: transparent; border-radius: 2px; transform: rotate(-2deg); }
+.avatar.human { border-radius: 50%; }
+.avatar.agent { border-radius: 4px; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --ink:#eee9d9; --muted:#bbc3c5; --line:#424b4e; --olive:#93c3ce; --olive-soft:#293e44; --sand:#2c3232; --canvas:#1a2124; --vermilion:#ee9c7c; }
+  body, .work, .work-column, .workspace, .login { background:var(--canvas); color:var(--ink); }
+  .sidebar,.people-panel,.modal,.login-main,.composer,.run-card,.attention,.project-picker { background:#242c2f; color:var(--ink); border-color:var(--line); }
+  .book-cover { background:#e4e0d2; }
+  .book-cover .wordmark em { color:#9b422b; }
+  .login-main { box-shadow:2px 2px 0 #454c4c, 3px 3px 0 #293033; }
+  .project-desk > header canvas { filter: invert(1) hue-rotate(156deg); }
+  .nav-row,.member-row,.composer textarea,.run-body,.discussion p,.login-copy h1,.modal-title h2,.task-top h1,.overview h1 { color:var(--ink); }
+  .nav-row.selected,.nav-row:hover,.member-row:hover,.desk-filters button[aria-pressed=true],.project-icon,.file-icon,.avatar.agent,.avatar.human { background:#34454a; color:#dce9e8; border-color:#4e666b; }
+  input:not([type=checkbox]), select, textarea,.select-shell select,.button,.invite,.artifact-content,.subsection,.terminal-code,.local-instructions code,.acceptance,.task-table th,.artifact-link { background:#303a3d; color:var(--ink); border-color:#506064; }
+  .button.primary { color:#11272f; background:#a6cbd0; border-color:#a6cbd0; }
+  .button:hover:not(:disabled),.icon-button:hover,.artifact-link:hover,.button.primary:hover:not(:disabled) { color:#122732; background:#bdd5d4; }
+  .tag,.task-tabs button span { color:#d6ddda; background:#3a4546; }
+  .status-completed,.tag.green-tag { color:#c5e2ce; background:#344640; }
+  .task-brief,.acceptance p,.phase,.task-number,.empty-inline,.member-group h3,.people-footer h3,.member-group h3 span,.select-shell > span,.login-copy .local-instructions { color:var(--muted); }
+  .phase[data-phase=待验收] { color:#f2c899; }
+  .grant-row,.run-head,.acceptance,.sidebar-top { border-color:var(--line); }
+  .composer > textarea { background:transparent; color:var(--ink); }
+  .project-picker select { background:transparent; }
+  .error { color:#ffb79e; }
+}

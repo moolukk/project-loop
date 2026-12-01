@@ -1,3 +1,4 @@
+import { openStore } from '../server/store.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -201,4 +202,55 @@ test('humans claim a shared task and return an attributed deliverable', async t 
   assert.equal((await owner.json(base)).tasks.find(item => item.id === task.id).assigneeId, undefined);
   await owner.json(taskPath, { status: 'done' });
   await teammate.json(`${base}/artifacts`, { taskId: task.id, title: 'Late result', content: 'Too late' }, 409);
+});
+
+test('an agent receives the cited task artifact and discussion as they stood when woken', async t => {
+  const hub = await harness();
+  t.after(hub.close);
+  const { owner, teammate, task, base } = await projectFixture(hub);
+  const pair = await owner.json(base + '/bridges', {name: 'Laptop'});
+  await hub.worker(pair.token, 'heartbeat');
+  const agent = await owner.json(base + '/agents', {bridgeId: pair.id, name: 'Editor'});
+  const reviewer = await owner.json(base + '/agents', {bridgeId: pair.id, name: 'Reviewer'});
+  await owner.json(base + '/grants', {sourceId: agent.id, targetId: reviewer.id, allowed: true});
+  const other = await owner.json(base + '/tasks', {title: 'Other', brief: 'Other task'});
+  const deliver = (taskId, content) => teammate.json(base + '/artifacts', {taskId, title: 'Brief', content});
+  const unrelated = await deliver(other.id, 'Outside the task');
+  const original = await deliver(task.id, 'Original offline interview');
+  await deliver(task.id, 'Second draft');
+  const request = {targetId: agent.id, taskId: task.id, prompt: 'Review the interview'};
+  await owner.json(base + '/wake', {...request, artifactId: unrelated.id}, 400);
+  await teammate.json(base + '/notes', {taskId: task.id, text: 'Offline first'});
+  await owner.json(base + '/wake', {...request, artifactId: original.id});
+  await teammate.json(base + '/notes', {taskId: task.id, text: 'Added after wake'});
+  const job = await hub.worker(pair.token, 'claim');
+  assert.equal(job.materials.artifact.content, 'Original offline interview');
+  assert.deepEqual(job.materials.notes.map(note => note.text), ['Offline first']);
+  await hub.worker(pair.token, 'finish', {runId: job.runId, lease: job.lease, title: 'Review', content: 'Exact revised artifact', summary: 'Needs human review',
+    handoff: {targetId: reviewer.id, prompt: 'Check this version'}});
+  await deliver(task.id, 'Another concurrent draft');
+  const handoff = await hub.worker(pair.token, 'claim');
+  assert.equal(handoff.materials.artifact.content, 'Exact revised artifact');
+  assert.equal(handoff.materials.handoffSummary, 'Needs human review');
+});
+
+test('an abandoned execution settles without another heartbeat or duplicate artifact', async t => {
+  const store = openStore();
+  const hub = await harness({}, store);
+  t.after(hub.close);
+  const { owner, task, base, id } = await projectFixture(hub);
+  const pair = await owner.json(base + '/bridges', { name: 'Disconnected laptop' });
+  await hub.worker(pair.token, 'heartbeat');
+  const agent = await owner.json(base + '/agents', { name: 'Editor', bridgeId: pair.id });
+  await owner.json(base + '/wake', { taskId: task.id, targetId: agent.id, prompt: 'Review' });
+  const job = await hub.worker(pair.token, 'claim');
+  store.write(state => {
+    state.projects[id].runs.find(run => run.id === job.runId).startedAt = new Date(Date.now() - 310_000).toISOString();
+  });
+  const late = { runId: job.runId, lease: job.lease, summary: 'Late', title: 'Result', content: 'Late artifact' };
+  await hub.worker(pair.token, 'finish', late, 409);
+  assert.equal((await owner.json(base)).runs.find(run => run.id === job.runId).status, 'failed');
+  await hub.worker(pair.token, 'finish', late, 409);
+  assert.equal((await owner.json(base)).artifacts.length, 0);
+  await owner.json(base + '/tasks/' + task.id, {status: 'done'});
 });

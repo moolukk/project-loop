@@ -1,6 +1,6 @@
 import {
-  activity, field, hash, id, makeProject, makeTask, mayWake, memberOf, now,
-  projectAccess, requireThat, secret, taskOf, wake,
+  activity, expireRuns, field, hash, id, makeProject, makeTask, mayWake, memberOf, now,
+  projectAccess, requireThat, runIsOverdue, secret, taskOf, wake,
 } from './store.mjs';
 import { publicPerson } from './auth.mjs';
 
@@ -27,7 +27,7 @@ function publicProject(state, project, actorId) {
     }),
     runs: project.runs.map(({ lease, ...run }) => run),
     bridges: Object.values(state.bridges).filter(bridge => bridge.projectId === project.id && bridge.ownerId === actorId && !bridge.revokedAt)
-      .map(({ id, name, candidates, lastSeen }) => ({ id, name, candidates, online: isOnline({ lastSeen }) })),
+      .map(({ id, name, candidates, lastSeen }) => ({ id, name, candidates, lastSeen, online: isOnline({ lastSeen }) })),
   };
 }
 
@@ -64,6 +64,10 @@ export function handleProjects({ req, route, body, store, person }) {
     });
   }
   requireThat(resource === 'projects' && projectId, 404, '找不到这个入口');
+
+  // Settle abandoned work even if the original bridge never polls again.
+  const overdue = store.read(state => projectAccess(state, projectId, actorId).runs.some(runIsOverdue));
+  if (overdue) store.write(state => expireRuns(state.projects[projectId]));
 
   if (req.method === 'GET' && !action) {
     return store.read(state => publicProject(state, projectAccess(state, projectId, actorId), actorId));
@@ -114,10 +118,12 @@ export function handleProjects({ req, route, body, store, person }) {
     if (action === 'artifacts' && !itemId) {
       const task = taskOf(project, body.taskId);
       requireThat(task.status === 'open', 409, '请先重新打开已验收的任务');
-      const artifact = { id: id(), taskId: task.id, actorId, runId: null, createdAt: now(),
+      const purpose = body.purpose ?? 'delivery';
+      requireThat(['delivery', 'reference'].includes(purpose), 400, '请选择文稿用途');
+      const artifact = { id: id(), taskId: task.id, actorId, runId: null, purpose, createdAt: now(),
         title: field(body.title, 100, '交付物标题'), content: field(body.content, 20_000, '交付物内容') };
       project.artifacts.push(artifact);
-      activity(project, 'delivered', actorId, { taskId: task.id, artifactId: artifact.id });
+      activity(project, purpose === 'reference' ? 'referenceAdded' : 'delivered', actorId, { taskId: task.id, artifactId: artifact.id });
       return artifact;
     }
     if (action === 'notes') {
@@ -130,7 +136,7 @@ export function handleProjects({ req, route, body, store, person }) {
     if (action === 'wake') {
       const target = memberOf(project, body.targetId);
       requireThat(!target?.example, 409, '这是示例 Agent，请连接自己的 Codex');
-      return wake(project, actorId, body.targetId, body.taskId, field(body.prompt, 3000, '请求内容'));
+      return wake(project, actorId, body.targetId, body.taskId, field(body.prompt, 3000, '请求内容'), null, body.artifactId);
     }
     if (action === 'runs' && itemId) {
       const run = project.runs.find(item => item.id === itemId);

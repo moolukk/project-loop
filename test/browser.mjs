@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+import { harness } from './harness.mjs';
+
+// Exercise two signed-in people at the same time, including fresh-page navigation.
+const hub = await harness();
+const browser = await chromium.launch({ channel: process.env.LOOP_BROWSER_CHANNEL || 'chrome' });
+const leadContext = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+const writerContext = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+const lead = await leadContext.newPage();
+const writer = await writerContext.newPage();
+const errors = [];
+for (const page of [lead, writer]) page.on('pageerror', error => errors.push(error.message));
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const dialog = page => page.getByRole('dialog');
+const headed = (page, name) => page.getByRole('heading', { name, exact: true }).waitFor();
+
+async function signIn(page, name) {
+  await page.locator('#demo-name').fill(name);
+  await page.getByRole('checkbox').uncheck();
+  await button(page, '进入演示').click();
+}
+
+async function textForm(page, fields, submit) {
+  const modal = dialog(page);
+  for (const [name, value] of Object.entries(fields)) await modal.locator('[name="' + name + '"]').fill(value);
+  await button(modal, submit).click();
+  await modal.waitFor({ state: 'hidden' });
+}
+
+try {
+  await lead.goto(hub.origin);
+  await signIn(lead, '产品负责人');
+  await button(lead.locator('main'), '创建项目').click();
+  await textForm(lead, { name: '通勤记事', description: '在断网时保存记录，回到线上继续编辑。' }, '创建项目');
+  await headed(lead, '通勤记事');
+  await button(lead.locator('main'), '新建任务').click();
+  await textForm(lead, { title: '制定离线草稿验收标准', brief: '整理通勤者访谈中的断网场景', acceptance: '有可执行的步骤和预期结果' }, '创建任务');
+  const taskUrl = lead.url();
+  assert.ok(new URL(taskUrl).searchParams.get('task'));
+  await button(lead, '邀请成员').click();
+  await button(dialog(lead), '生成邀请链接').click();
+  const invitation = await dialog(lead).getByLabel('项目邀请链接').inputValue();
+  await button(dialog(lead), '关闭').click();
+  await writer.goto(invitation);
+  await signIn(writer, '研究员');
+  await headed(writer, '通勤记事');
+  await button(writer.locator('main'), '制定离线草稿验收标准').click();
+  await button(writer, '接手任务').click();
+  await writer.getByText('负责人 · 研究员').waitFor();
+  await button(writer, '提交交付物').click();
+  await dialog(writer).getByLabel('仅作为参考材料，无需验收').check();
+  await textForm(writer, {title:'地铁访谈', content:'进隧道后我写的三行字消失了。'}, '提交交付物');
+  await writer.getByLabel('任务消息').fill('恢复网络后只提交一次。');
+  await button(writer, '发送').click();
+  await writer.getByRole('tabpanel').getByText('恢复网络后只提交一次。').waitFor();
+  await writer.getByLabel('任务消息').fill('明天补第二份访谈');
+  await writer.reload();
+  await headed(writer, '制定离线草稿验收标准');
+  assert.equal(await writer.getByLabel('任务消息').inputValue(), '明天补第二份访谈');
+  await button(writer, '项目概览').click();
+  await button(writer, '我负责').click();
+  await button(writer.locator('table'), '制定离线草稿验收标准').waitFor();
+  assert.equal(await writer.locator('table tbody td:last-child').innerText(), '进行中');
+  await button(lead, '接入 Agent').click();
+  await button(dialog(lead), '生成配对指令').click();
+  const command = await dialog(lead).locator('.terminal-code').innerText();
+  const token = command.match(/LOOP_BRIDGE_TOKEN=([\w-]+)/)[1];
+  await hub.worker(token, 'heartbeat');
+  await dialog(lead).getByLabel('Agent 名称').fill('质检员');
+  await button(dialog(lead), '加入项目').click();
+  await lead.locator('.member-row').filter({hasText:'质检员'}).click();
+  await dialog(lead).getByLabel('允许 研究员 发起请求').check();
+  await button(dialog(lead), '关闭').click();
+
+  await writer.goto(taskUrl);
+  await writer.getByLabel('选择请求对象').selectOption({ label: '唤醒 质检员' });
+  await writer.getByLabel('引用交付物').selectOption({ index: 1 });
+  await writer.getByLabel('任务消息').fill('用这份访谈整理验收条件');
+  await button(writer, '发送请求').click();
+  await writer.locator('.run-card').getByText('等待执行', { exact: true }).waitFor();
+  const job = await hub.worker(token, 'claim');
+  assert.equal(job.materials.artifact.content, '进隧道后我写的三行字消失了。');
+  assert.equal(job.materials.notes[0].text, '恢复网络后只提交一次。');
+  await hub.worker(token, 'finish', {runId:job.runId, lease:job.lease, title:'离线草稿验收清单', summary:'补齐断网、重连两种场景。', content:'断网后记录三行，重启恢复原文。重连后重复点击，服务端仅接收一次。'});
+  await button(lead, '项目概览').click();
+  await button(lead, '待验收').click();
+  await button(lead.locator('table'), '制定离线草稿验收标准').waitFor();
+  await button(lead, '离线草稿验收清单').click();
+  await dialog(lead).getByText('断网后记录三行', {exact:false}).waitFor();
+  await button(dialog(lead), '关闭').click();
+  await button(lead.locator('table'), '制定离线草稿验收标准').click();
+  await button(lead, '验收任务').click();
+  await lead.locator('.review-by').getByText('产品负责人 已验收', {exact:false}).waitFor();
+  // A phone-sized participant can still find the overview and members.
+  await writer.emulateMedia({ colorScheme: 'dark' });
+  await writer.setViewportSize({ width: 390, height: 844 });
+  await button(writer, '展开项目导航').click();
+  await button(writer, '项目概览').click();
+  await headed(writer, '通勤记事');
+  await button(writer, '展开项目成员').click();
+  await headed(writer, '项目成员');
+  assert.ok(await writer.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(errors, []);
+  console.log('Browser passed: two separate participants, invite, task ownership, shared sources, refresh and draft recovery, wake grant, human review, narrow screen.');
+} finally {
+  await browser.close();
+  await hub.close();
+}

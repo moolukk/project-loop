@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createHub } from '../server/index.mjs';
 
-export async function harness(options = {}) {
+export async function harness(options = {}, store) {
   const config = { demo: true, ...options, base: null };
-  const server = createHub(config);
+  const server = createHub(config, store);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   config.base = new URL(`http://127.0.0.1:${server.address().port}`);

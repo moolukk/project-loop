@@ -81,7 +81,7 @@ export function mayWake(project, source, target) {
   );
 }
 
-export function wake(project, actorId, targetId, taskId, prompt, parentRunId = null) {
+export function wake(project, actorId, targetId, taskId, prompt, parentRunId = null, artifactId) {
   const source = memberOf(project, actorId);
   const target = memberOf(project, targetId);
   const task = taskOf(project, taskId);
@@ -94,12 +94,30 @@ export function wake(project, actorId, targetId, taskId, prompt, parentRunId = n
     activity(project, 'attention', actorId, { targetId, taskId, requestId: request.id });
     return { request };
   }
+  const taskArtifacts = project.artifacts.filter(item => item.taskId === taskId);
+  const cited = artifactId === undefined ? taskArtifacts.at(-1) : taskArtifacts.find(item => item.id === artifactId);
+  requireThat(artifactId == null || cited, 400, '引用的交付物必须属于当前任务');
+  const sources = {
+    artifactId: cited?.id || null,
+    noteIds: project.notes.filter(note => note.taskId === taskId).slice(-6).map(note => note.id),
+  };
   const run = {
-    id: id(), actorId, targetId, taskId, prompt, parentRunId, status: 'queued', createdAt: now(),
+    id: id(), sources, actorId, targetId, taskId, prompt, parentRunId, status: 'queued', createdAt: now(),
   };
   project.runs.push(run);
   activity(project, 'wake', actorId, { targetId, taskId, runId: run.id });
   return { run };
+}
+
+export function runIsOverdue(run) {
+  return run.status === 'running' && Date.now() - Date.parse(run.startedAt) >= 5 * 60_000;
+}
+
+export function expireRuns(project) {
+  for (const run of project.runs.filter(runIsOverdue)) {
+    run.timedOut = true;
+    finishRun(project, run, { error: '连接器未在时限内回传。请核对本地会话后再发起请求。' });
+  }
 }
 
 export function makeTask(project, actorId, title, brief, acceptance) {
@@ -125,7 +143,7 @@ export function finishRun(project, run, result) {
   activity(project, run.status, run.targetId, { taskId: run.taskId, runId: run.id });
   if (result.handoff && !run.parentRunId && !result.error) {
     try {
-      wake(project, run.targetId, result.handoff.targetId, run.taskId, result.handoff.prompt, run.id);
+      wake(project, run.targetId, result.handoff.targetId, run.taskId, result.handoff.prompt, run.id, run.artifactId || run.sources?.artifactId);
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
       run.handoffError = error.message;

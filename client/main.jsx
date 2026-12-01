@@ -1,12 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Bell, Check, ChevronDown, ChevronRight,
-  Circle, ClipboardList, Code2, Copy, FileText, Folder, GitFork, LayoutGrid, Link2, ListFilter,
+  ArrowLeft, ArrowRight, ArrowUpRight, Bell, Check, ChevronDown, ChevronRight,
+  Circle, Code2, Copy, FileText, Folder, GitFork, LayoutGrid, Link2, ListFilter,
   MessageSquare, Plus, Radio, Terminal, User, UserPlus, X, Zap,
 } from 'lucide-react';
 import { api, writeClipboard } from './api.js';
+import { Overview, taskPhase } from './Overview.jsx';
+import { Imprint, Wordmark } from './Imprint.jsx';
+import '@fontsource/instrument-serif/latin-400.css';
+import '@fontsource/instrument-serif/latin-400-italic.css';
 import './styles.css';
+import './edition.css';
 
 const clock = value => value ? new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '';
 const member = (project, id) => project.members.find(item => item.id === id);
@@ -17,11 +22,11 @@ const eventLabels = {
   failed: '执行失败', cancelled: '取消了请求', accepted: '验收了任务', reopened: '重新打开了任务',
   note: '留下了讨论', join: '加入了项目', attention: '请求成员关注', acknowledged: '确认了关注请求',
   granted: '更新了唤醒授权', revoked: '撤销了唤醒授权', agentJoined: '接入了 Agent', bridgeRevoked: '断开了连接器',
-  claimed: '接手了任务', unclaimed: '释放了任务', delivered: '提交了交付物',
+  claimed: '接手了任务', unclaimed: '释放了任务', delivered: '提交了交付物', referenceAdded: '添加了参考材料',
 };
 
 function Logo() {
-  return <div className="brand"><span className="brand-glyph"><i /><i /><i /><i /></span><span>Project Loop</span></div>;
+  return <div className="brand"><Wordmark/></div>;
 }
 
 function Avatar({ participant, small = false }) {
@@ -74,15 +79,16 @@ function Login({ config, onLogin, error, invited }) {
   useEffect(() => { if (invited) setSample(false); }, [invited]);
   return <main className="login">
     <div className="login-main">
-      <Logo />
+      <div className="book-cover"><Wordmark/><Imprint seed="Project Loop"/>
+        <div className="colophon"><span>人和 Agent 的项目工作簿</span><strong>moolukk</strong></div>
+      </div>
       <div className="login-copy">
-        <div className="eyebrow"><span className="dot green" /> 项目协作工作台</div>
-        <h1>一起做项目。</h1>
-        <p>把人、Agent 和交付物放进同一个项目。发出请求，看到结果，从同一项任务继续。</p>
+        <h1>{invited ? '加入受邀项目' : '进入项目工作台'}</h1>
         {invited && <div className="callout"><UserPlus size={16} /> 登录后即可接受邀请。</div>}
         {config.github && <a className="button primary" href="/auth/github"><GitFork size={17} /> 使用 GitHub 登录 <ArrowUpRight size={14} /></a>}
         {config.localGithub && <div className="local-instructions">
           <div><Terminal size={16} /> {config.github ? '或使用本机 GitHub CLI' : '使用本机 GitHub 登录'}</div>
+          <p>在 Project Loop 仓库目录打开终端，运行</p>
           <code>npm run login -- --open</code>
         </div>}
         {config.demo && <form className="login-form" onSubmit={async event => {
@@ -102,24 +108,17 @@ function Login({ config, onLogin, error, invited }) {
         {(error || formError) && <p className="error" role="alert">{formError || error}</p>}
       </div>
     </div>
-    <div className="login-visual" aria-hidden="true">
-      <div className="visual-diagram">
-        <div className="visual-path" /><div className="visual-card visual-task"><ClipboardList size={23} /><div>项目任务<small>设计首次协作流程</small></div></div>
-        <div className="visual-card visual-agent"><Code2 size={21} /><div>Scout<small>本地 Codex</small></div></div>
-        <div className="visual-card visual-person"><User size={21} /><div>项目成员<small>验收与接力</small></div></div>
-        <div className="visual-card visual-delivery"><FileText size={21} /><div>交付物<small>回到原任务</small></div></div>
-      </div>
-    </div>
   </main>;
 }
 
-function TaskTitle({ project, task, me, onEditStatus, onClaim }) {
+function TaskTitle({ project, task, me, onEditStatus, onClaim, copyLink }) {
   const index = project.tasks.findIndex(item => item.id === task.id);
   const complete = task.status === 'done';
   return <>
     <div className="title-row">
-      <div className="status-line"><span className="task-number">LOOP-{String(index + 1).padStart(2, '0')}</span><span className={`tag ${complete ? 'green-tag' : ''}`}><span className="dot" />{complete ? '已验收' : '进行中'}</span></div>
-      <Button icon={complete ? ArrowLeft : Check} onClick={onEditStatus}>{complete ? '重新打开' : '验收任务'}</Button>
+      <div className="status-line"><span className="task-number">LOOP-{String(index + 1).padStart(2, '0')}</span><span className={`tag ${complete ? 'green-tag' : ''}`}><span className="dot" />{taskPhase(project, task)}</span></div>
+      <div className="composer-actions"><button className="icon-button" aria-label="复制任务链接" title="复制任务链接" onClick={copyLink}><Link2 size={16}/></button>
+      <Button icon={complete ? ArrowLeft : Check} onClick={onEditStatus}>{complete ? '重新打开' : '验收任务'}</Button></div>
     </div>
     <h1>{task.title}</h1>
     <p className="task-brief">{task.brief}</p>
@@ -134,6 +133,7 @@ function TaskTitle({ project, task, me, onEditStatus, onClaim }) {
 function RunCard({ run, project, details, cancel }) {
   const author = member(project, run.targetId);
   const output = project.artifacts.find(item => item.id === run.artifactId);
+  const source = project.artifacts.find(item => item.id === run.sources?.artifactId);
   return <article className="run-card">
     <header className="run-head">
       <Avatar participant={author} small />
@@ -142,6 +142,8 @@ function RunCard({ run, project, details, cancel }) {
     </header>
     <div className="run-body">
       <p className="run-prompt">{run.prompt}</p>
+      {source && <button className="source-ref" onClick={() => details(source)}>
+        <Link2 size={13}/> 引用 · {source.title}</button>}
       {run.summary && <p>{run.summary}</p>}
       {run.error && <p className="error">{run.error}</p>}
       {run.handoffError && <p className="error">交接未执行。{run.handoffError}</p>}
@@ -154,10 +156,19 @@ function RunCard({ run, project, details, cancel }) {
   </article>;
 }
 
-function TaskView({ project, task, me, runAction, open }) {
+function TaskView({ project, task, me, runAction, open, notify }) {
+  const draftKey = ['loop-draft', me.id, project.id, task.id].join('/');
+  const [draft] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem(draftKey)) || {}; } catch { return {}; }
+  });
   const [tab, setTab] = useState('output');
-  const [message, setMessage] = useState('');
-  const [target, setTarget] = useState('');
+  const [message, setMessage] = useState(draft.message || '');
+  const [target, setTarget] = useState(draft.target || '');
+  const [reference, setReference] = useState(draft.reference ?? 'latest');
+  useEffect(() => {
+    if (message || target || reference !== 'latest') sessionStorage.setItem(draftKey, JSON.stringify({ message, target, reference }));
+    else sessionStorage.removeItem(draftKey);
+  }, [message, target, reference, draftKey]);
   const [sending, setSending] = useState(false);
   const taskRuns = project.runs.filter(run => run.taskId === task.id).toReversed();
   const deliveries = project.artifacts.filter(item => !item.runId && item.taskId === task.id);
@@ -166,6 +177,10 @@ function TaskView({ project, task, me, runAction, open }) {
   const available = project.members.filter(item => item.id !== me.id && !item.example && !item.disabled && (
     (item.kind === 'agent' && item.ownerId === me.id) || project.grants.some(grant => grant.sourceId === me.id && grant.targetId === item.id)
   ));
+  const taskArtifacts = project.artifacts.filter(item => item.taskId === task.id);
+  const cited = reference === 'latest' ? taskArtifacts.at(-1)?.id : reference;
+  const ungranted = project.members.filter(item => item.kind === 'agent' && !item.example && !item.disabled &&
+    item.id !== target && !available.some(other => other.id === item.id));
   const recipient = available.find(item => item.id === target);
   const invalidTarget = target && (!recipient || task.status === 'done');
   async function submit(event) {
@@ -174,12 +189,12 @@ function TaskView({ project, task, me, runAction, open }) {
     setSending(true);
     try {
       const ok = await runAction(recipient ? 'wake' : 'notes',
-        recipient ? { taskId: task.id, targetId: recipient.id, prompt: message } : { taskId: task.id, text: message });
+        recipient ? { taskId: task.id, targetId: recipient.id, prompt: message, artifactId: cited || null } : { taskId: task.id, text: message });
       if (ok) { setMessage(''); setTab(recipient?.kind === 'agent' ? 'output' : 'discussion'); }
     } finally { setSending(false); }
   }
   return <section className="task-view">
-    <div className="task-top"><TaskTitle project={project} task={task} me={me} onClaim={claim => runAction(`tasks/${task.id}`, { claim })}
+    <div className="task-top"><TaskTitle project={project} task={task} me={me} copyLink={() => notify(writeClipboard(location.href), '已复制任务链接')} onClaim={claim => runAction(`tasks/${task.id}`, { claim })}
       onEditStatus={() => runAction(`tasks/${task.id}`, { status: task.status === 'done' ? 'open' : 'done' })} /></div>
     <div className="task-tabs" role="tablist" aria-label="任务详情">
       <button role="tab" aria-selected={tab === 'output'} onClick={() => setTab('output')}><FileText size={15} /> 运行与交付 <span>{taskRuns.length + deliveries.length}</span></button>
@@ -187,12 +202,12 @@ function TaskView({ project, task, me, runAction, open }) {
     </div>
     <div className="task-content" role="tabpanel">
       {tab === 'output' ? <>
-        {!taskRuns.length && !deliveries.length && <div className="empty-inline"><Radio size={19} /><div><strong>还没有运行记录</strong><p>选择一个已授权的 Agent，把具体工作交给它。成员也可以提交自己的交付物。</p></div></div>}
+        {!taskRuns.length && !deliveries.length && <div className="empty-inline"><Radio size={19} /><div><strong>还没有运行记录</strong><p>成员可以提交交付物。{!project.members.some(item => item.kind === 'agent' && !item.example && !item.disabled) ? <button className="source-ref" onClick={() => open({ type: 'agent' })}>接入本地 Agent</button> : '已获授权的 Agent 可在下方选择。'}</p></div></div>}
         {[...taskRuns, ...deliveries].sort((a, b) => (b.finishedAt || b.createdAt).localeCompare(a.finishedAt || a.createdAt)).map(item => item.runId === null ?
           <article className="run-card" key={item.id}><header className="run-head"><Avatar participant={member(project, item.actorId)} small />
             <div className="run-identity"><strong>{name(project, item.actorId)}</strong><span>{clock(item.createdAt)}</span></div></header>
             <div className="run-body"><button className="artifact-link" onClick={() => open({ type: 'artifact', artifact: item })}>
-              <span className="file-icon"><FileText size={17} /></span><span><strong>{item.title}</strong><small>查看交付物</small></span><ArrowUpRight size={16} />
+              <span className="file-icon"><FileText size={17} /></span><span><strong>{item.title}</strong><small>{item.purpose === 'reference' ? '查看参考材料' : '查看交付物'}</small></span><ArrowUpRight size={16} />
             </button></div></article> : <RunCard key={item.id} run={item} project={project} details={artifact => open({ type: 'artifact', artifact })}
               cancel={item.status === 'queued' && (item.actorId === me.id || member(project, item.targetId)?.ownerId === me.id) ? () => runAction(`runs/${item.id}`, {}) : null} />)}
       </> :
@@ -206,11 +221,20 @@ function TaskView({ project, task, me, runAction, open }) {
     <form className="composer" onSubmit={submit}>
       <textarea aria-label="任务消息" maxLength={target ? 3000 : 4000} rows={2} value={message} onChange={event => setMessage(event.target.value)}
         placeholder={target ? '写下具体的工作请求…' : '在这项任务下留条消息…'} />
+      {recipient?.kind === 'agent' && !invalidTarget && <div className="inputs-strip">
+        <label>交给 Agent 的材料<select aria-label="引用交付物" value={reference} onChange={event => setReference(event.target.value)}>
+          <option value="latest">{taskArtifacts.length ? '最新 · ' + taskArtifacts.at(-1).title : '暂无交付物'}</option>
+          {taskArtifacts.toReversed().map(item => <option key={item.id} value={item.id}>{item.title} · {clock(item.createdAt)}</option>)}
+          <option value="">仅用任务说明和讨论</option></select></label>
+        {notes.length > 0 && <small>同时附上最近 {Math.min(notes.length, 6)} 条任务讨论</small>}
+        {!recipient.online && <small>连接器离线。请求将排队，恢复连接后执行。</small>}
+      </div>}
       {invalidTarget && <p className="error" role="status">该请求对象已不可用，请重新选择去向。</p>}
       <div className="composer-controls"><label className="select-shell"><span>@</span><select aria-label="选择请求对象" value={target} onChange={event => setTarget(event.target.value)}>
         <option value="">项目讨论</option>
         {invalidTarget && <option disabled value={target}>请求对象不可用</option>}
         {available.filter(item => task.status !== 'done').map(item => <option value={item.id} key={item.id}>{item.kind === 'agent' ? '唤醒' : '请关注'} {item.name}</option>)}
+        {task.status !== 'done' && ungranted.map(item => <option disabled value={item.id} key={item.id}>{item.name} · 需 {name(project, item.ownerId)} 授权</option>)}
       </select><ChevronDown size={13} /></label><div className="composer-actions">
         {task.status !== 'done' && <Button type="button" icon={FileText} onClick={() => { setTab('output'); open({ type: 'delivery', taskId: task.id }); }}>提交交付物</Button>}
         <Button variant="primary" icon={target ? Zap : ArrowRight} disabled={!message.trim() || sending || Boolean(invalidTarget)}>{target ? '发送请求' : '发送'}</Button></div></div>
@@ -244,7 +268,7 @@ function People({ project, me, open, selectTask, runAction }) {
   const humans = project.members.filter(item => item.kind === 'human');
   const agents = project.members.filter(item => item.kind === 'agent');
   return <aside className="people-panel">
-    <div className="panel-title"><div><h2>项目成员</h2><p>人和 Agent 一起参与</p></div>
+    <div className="panel-title"><div><h2>项目成员</h2><p>{project.members.length} 位成员</p></div>
       {project.ownerId === me.id && <button className="icon-button invite" title="邀请成员" aria-label="邀请成员" onClick={() => open({ type: 'invite' })}><UserPlus size={17} /></button>}</div>
     <div className="member-group"><h3>人 <span>{humans.length}</span></h3>
       {humans.map(item => <button key={item.id} className="member-row" onClick={() => open({ type: 'member', memberId: item.id })}>
@@ -253,7 +277,7 @@ function People({ project, me, open, selectTask, runAction }) {
     <div className="member-group"><h3>Agent <span>{agents.length}</span></h3>
       {agents.map(item => <button key={item.id} className="member-row" onClick={() => open({ type: 'member', memberId: item.id })}>
         <Avatar participant={item} /><span><strong>{item.name}</strong><span>{item.disabled ? '已断开' : item.example ? '示例会话' : item.attached ? 'Codex 会话' : '首次唤醒时新建会话'}</span></span>
-        <i className={`dot ${item.online ? 'green' : ''}`} title={item.online ? '连接器在线' : '连接器离线'} /></button>)}
+        <i className={`dot ${item.online ? 'green' : ''}`} title={item.example ? '示例运行记录' : item.online ? '连接器在线' : '连接器离线'} /></button>)}
       <Button variant="dashed" icon={Plus} onClick={() => open({ type: 'agent' })}>接入 Agent</Button>
     </div>
     <div className="people-footer"><h3><Bell size={15} /> 需要你关注 {pending.length > 0 && <span className="tag">{pending.length}</span>}</h3>
@@ -262,20 +286,6 @@ function People({ project, me, open, selectTask, runAction }) {
         <Button icon={Check} onClick={() => runAction(`requests/${item.id}`, {})}>确认收到</Button></div>) : <p className="muted">当前没有关注请求。</p>}
     </div>
   </aside>;
-}
-
-function Overview({ project, open, selectTask }) {
-  return <section className="overview">
-    <div className="eyebrow"><Folder size={15} /> 项目概览</div><h1>{project.name}</h1>
-    <p className="task-brief">{project.description || '项目成员可从下方任务开始协作。'}</p>
-    <div className="overview-title"><h2>项目任务</h2><Button variant="primary" icon={Plus} onClick={() => open({ type: 'task' })}>新建任务</Button></div>
-    <div className="overview-list">{project.tasks.map(task => <button key={task.id} onClick={() => selectTask(task.id)}>
-      <span className="file-icon">{task.status === 'done' ? <Check size={17} /> : <ClipboardList size={17} />}</span>
-      <span><strong>{task.title}</strong><small>{task.brief}</small></span>
-      <span className={`tag ${task.status === 'done' ? 'green-tag' : ''}`}>{task.status === 'done' ? '已验收' : '进行中'}</span><ArrowDownRight size={16} />
-    </button>)}</div>
-    {!project.tasks.length && <div className="empty-inline"><ClipboardList size={19} /><div><strong>从第一项任务开始</strong><p>写下希望达成的目标和验收要求。</p></div></div>}
-  </section>;
 }
 
 function Activity({ project, selectTask }) {
@@ -289,7 +299,7 @@ function Activity({ project, selectTask }) {
   </section>;
 }
 
-function TextForm({ fields, onSubmit, submitLabel }) {
+function TextForm({ fields, onSubmit, submitLabel, children }) {
   const [pending, setPending] = useState(false);
   return <form className="dialog-form" onSubmit={async event => {
     event.preventDefault();
@@ -301,6 +311,7 @@ function TextForm({ fields, onSubmit, submitLabel }) {
     {fields.map(({ key, label, placeholder, max, multiline, required }) => <label key={key}>{label}
       {multiline ? <textarea name={key} placeholder={placeholder} maxLength={max} required={required} rows={3} /> :
         <input name={key} placeholder={placeholder} maxLength={max} required={required} />}</label>)}
+    {children}
     <Button variant="primary" icon={ArrowRight} disabled={pending}>{submitLabel}</Button>
   </form>;
 }
@@ -309,6 +320,7 @@ function InviteDialog({ runAction, notify }) {
   const [url, setUrl] = useState('');
   const [pending, setPending] = useState(false);
   return <div className="dialog-form">
+    {['localhost', '127.0.0.1'].includes(location.hostname) && <p className="callout">当前为本机工作台。请在这台电脑的另一浏览器会话中打开邀请。跨设备加入需要共享的 HTTPS 地址。</p>}
     <p className="muted">邀请链接仅可接受一次，24 小时失效。新成员会看到这个项目的任务、讨论和交付物。</p>
     {url ? <><input readOnly value={url} aria-label="项目邀请链接" /><Button icon={Copy} onClick={() => notify(writeClipboard(url), '已复制邀请链接')}>复制链接</Button></> :
       <Button icon={Link2} variant="primary" disabled={pending} onClick={async () => {
@@ -327,7 +339,7 @@ function AgentDialog({ project, runAction, close, notify }) {
   const [pending, setPending] = useState(false);
   const [threadId, setThreadId] = useState('');
   const [mode, setMode] = useState('new');
-  const bridge = project.bridges.find(item => item.id === bridgeId) || project.bridges.find(item => item.online);
+  const bridge = project.bridges.find(item => item.id === bridgeId) || project.bridges.find(item => item.online) || project.bridges[0];
   const choose = event => { setBridgeId(event.target.value); setThreadId(''); };
   const execute = async fn => {
     setPending(true);
@@ -352,10 +364,10 @@ function AgentDialog({ project, runAction, close, notify }) {
       {command && <><p className="muted">在 Project Loop 仓库的终端运行，先把路径换成要分享的目录。</p>
         <pre className="terminal-code">{command}</pre><Button icon={Copy} onClick={() => notify(writeClipboard(command), '已复制配对指令')}>复制指令</Button></>}
       {bridge?.online && <span className="tag green-tag"><span className="dot green" /> 本地已连接</span>}
-      {bridge?.lastSeen && <Button variant="quiet" disabled={pending} icon={X} onClick={() => execute(async () => {
+      {bridge && <Button variant="quiet" disabled={pending} icon={X} onClick={() => execute(async () => {
         const result = await runAction(`bridges/${bridge.id}`, {});
         if (result) { setBridgeId(''); setThreadId(''); setCommand(''); }
-      })}>断开此连接器</Button>}
+      })}>{bridge.lastSeen ? '断开此连接器' : '撤销配对指令'}</Button>}
     </div>
     {bridge?.online && <form className="dialog-form" onSubmit={event => {
       event.preventDefault();
@@ -378,7 +390,7 @@ function AgentDialog({ project, runAction, close, notify }) {
 
 function MemberDialog({ project, participant, me, runAction }) {
   const control = participant.kind === 'agent' ? participant.ownerId === me.id && !participant.example && !participant.disabled : participant.id === me.id;
-  const [pending, setPending] = useState('');
+  const [pending, setPending] = useState(null);
   const sources = project.members.filter(item => item.id !== participant.id && !item.example && !item.disabled);
   return <div className="dialog-form">
     <div className="member-summary"><Avatar participant={participant} /><div><strong>{participant.name}</strong><p className="muted">
@@ -388,14 +400,15 @@ function MemberDialog({ project, participant, me, runAction }) {
       <p className="muted">{control ? '授权仅在这个项目内生效。撤销后，相应的待执行请求会取消。' : '该成员或 Agent 的所有者可以调整授权。'}</p>
       {sources.length ? sources.map(source => {
         const own = participant.kind === 'agent' && source.id === participant.ownerId;
-        const allowed = own || project.grants.some(grant => grant.sourceId === source.id && grant.targetId === participant.id);
+        const saving = pending?.sourceId === source.id;
+        const allowed = saving ? pending.allowed : own || project.grants.some(grant => grant.sourceId === source.id && grant.targetId === participant.id);
         return <div key={source.id} className="grant-row"><Avatar participant={source} small /><span>{source.name}<small>{source.kind === 'agent' ? 'Agent' : '人'}</small></span>
           {control && !own ? <label className="checkbox"><input aria-label={`允许 ${source.name} 发起请求`} type="checkbox" checked={allowed} disabled={Boolean(pending)} onChange={async event => {
             const checked = event.target.checked;
-            setPending(source.id);
+            setPending({ sourceId: source.id, allowed: checked });
             try { await runAction('grants', { sourceId: source.id, targetId: participant.id, allowed: checked }); }
-            finally { setPending(''); }
-          }} /> {allowed ? '已授权' : '允许'}</label> : <span className="tag">{own ? '所有者' : allowed ? '已授权' : '未授权'}</span>}</div>;
+            finally { setPending(null); }
+          }} /> {saving ? '保存中' : allowed ? '已授权' : '允许'}</label> : <span className="tag">{own ? '所有者' : allowed ? '已授权' : '未授权'}</span>}</div>;
       }) : <p className="muted">接入 Agent 或邀请成员后，即可添加授权。</p>}
     </div>
   </div>;
@@ -408,7 +421,7 @@ function Workspace() {
   const [project, setProject] = useState(null);
   const [projectId, setProjectId] = useState('');
   const [taskId, setTaskId] = useState('');
-  const [view, setView] = useState('task');
+  const [view, setView] = useState('overview');
   const [modal, open] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -444,12 +457,37 @@ function Workspace() {
     return () => { version++; window.removeEventListener('hashchange', receiveLink); };
   }, []);
 
-  function selectProject(id) {
+  function showLocation(id, pane, task = '', push = true) {
+    const url = new URL(location.href);
+    url.searchParams.delete('login');
+    for (const [key, value] of Object.entries({ project: id, task, view: pane === 'activity' ? pane : '' })) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    if (url.href !== location.href) {
+      if (push) history.pushState(null, '', url);
+      else history.replaceState(null, '', url);
+    }
     setProjectId(id);
-    setTaskId('');
-    setView('task');
+    setTaskId(task);
+    setView(pane);
     setLayout('');
   }
+
+  function selectProject(id) { showLocation(id, 'overview'); }
+
+  useEffect(() => {
+    function restore() {
+      const params = new URLSearchParams(location.search);
+      const id = params.get('project');
+      if (projects.some(project => project.id === id)) {
+        const task = params.get('task') || '';
+        showLocation(id, task ? 'task' : params.get('view') === 'activity' ? 'activity' : 'overview', task, false);
+      }
+    }
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [projects]);
 
   useEffect(() => {
     if (!me) return;
@@ -466,7 +504,11 @@ function Workspace() {
       if (!active) return;
       setProjects(list);
       const remembered = localStorage.getItem(`loop-project-${me.id}`);
-      selectProject(joined || list.find(item => item.id === remembered)?.id || list[0]?.id || '');
+      const params = new URLSearchParams(location.search);
+      const linked = list.find(item => item.id === params.get('project'))?.id;
+      const id = joined || linked || list.find(item => item.id === remembered)?.id || list[0]?.id || '';
+      const task = id === linked ? params.get('task') || '' : '';
+      showLocation(id, task ? 'task' : id === linked && params.get('view') === 'activity' ? 'activity' : 'overview', task, false);
     })().catch(error => { if (active) setError(error.message); })
       .finally(() => { if (active) setFetching(false); });
     return () => { active = false; };
@@ -500,9 +542,7 @@ function Workspace() {
   }, [notice]);
 
   function selectTask(id) {
-    setTaskId(id);
-    setView('task');
-    setLayout('');
+    showLocation(projectId, 'task', id);
   }
 
   async function action(path, body) {
@@ -540,7 +580,7 @@ function Workspace() {
   if (!config) return <div className="boot"><Logo /><p role="status">{error || '正在加载工作台…'}</p></div>;
   if (!me) return <Login config={config} onLogin={login} error={error} invited={Boolean(invite && sessionStorage.getItem('loop-invite') === invite)} />;
   const current = project?.id === projectId ? project : null;
-  const task = current?.tasks.find(item => item.id === taskId) || current?.tasks[0];
+  const task = current?.tasks.find(item => item.id === taskId);
   const close = () => open(null);
   let dialog;
   if (modal?.type === 'project') dialog = <Modal title="创建项目" close={close}>
@@ -575,11 +615,14 @@ function Workspace() {
       { key: 'title', label: '交付物标题', required: true, max: 100 },
       { key: 'content', label: '交付物内容', required: true, multiline: true, max: 20_000 },
     ]} submitLabel="提交交付物" onSubmit={async fields => {
-      if (await action('artifacts', { ...fields, taskId: modal.taskId })) {
+      const { referenceOnly, ...document } = fields;
+      if (await action('artifacts', { ...document, purpose: referenceOnly ? 'reference' : 'delivery', taskId: modal.taskId })) {
         close();
-        setNotice('交付物已保存到任务。');
+        setNotice(referenceOnly ? '参考材料已保存到任务。' : '交付物已保存到任务。');
       }
-    }} />
+    }}>
+      <label className="checkbox"><input name="referenceOnly" type="checkbox" />仅作为参考材料，无需验收</label>
+    </TextForm>
   </Modal>;
   if (current && modal?.type === 'agent') dialog = <Modal title="接入 Agent" close={close}>
     <AgentDialog project={current} runAction={action} close={close} notify={notify} />
@@ -597,7 +640,7 @@ function Workspace() {
   }
   return <div className={`workspace ${layout}`}>
     <Sidebar projects={projects} project={current} task={task} view={view} me={me} selectProject={selectProject}
-      selectTask={selectTask} setView={page => { setView(page); setLayout(''); }} open={open} logout={logout} />
+      selectTask={selectTask} setView={page => showLocation(projectId, page)} open={open} logout={logout} />
     <div className="work-column">
       <header className="topbar"><button className="mobile-nav icon-button" aria-label="展开项目导航" onClick={() => setLayout(layout === 'show-nav' ? '' : 'show-nav')}><LayoutGrid size={17} /></button>
         <span className="crumb-root">项目空间</span>{current && <><ChevronRight size={14} /><strong>{current.name}</strong></>}
@@ -606,8 +649,8 @@ function Workspace() {
       </header>
       <main className="work">
         {current ? view === 'activity' ? <Activity project={current} selectTask={selectTask} /> :
-          view === 'task' && task ? <TaskView key={task.id} task={task} project={current} me={me} runAction={action} open={open} /> :
-          <Overview project={current} open={open} selectTask={selectTask} /> :
+          view === 'task' && task ? <TaskView notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /> :
+          <Overview key={projectId} who={id => name(current, id)} me={me} project={current} open={open} selectTask={selectTask} /> :
           <section className="overview empty-project"><Folder size={25} /><h1>{fetching || projectId ? '正在载入项目…' : '创建你的第一个项目'}</h1>
             {!fetching && !projectId && <><p className="muted">从一个清楚的项目目标开始，再邀请同事和 Agent 加入。</p><Button variant="primary" icon={Plus} onClick={() => open({ type: 'project' })}>创建项目</Button></>}</section>}
       </main>

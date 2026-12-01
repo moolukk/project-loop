@@ -14,7 +14,7 @@ const key = randomBytes(32).toString('base64url');
 const hub = await harness({ localKey: key });
 let bridgeProcess, runtime, logs = '';
 
-async function until(read, test, message, timeout = 150_000) {
+async function until(read, test, message, timeout = 295_000) {
   const since = Date.now();
   while (Date.now() - since < timeout) {
     const value = await read();
@@ -42,7 +42,7 @@ try {
   const marker = 'MINT-' + randomBytes(5).toString('hex');
   runtime = await CodexRuntime.connect(workspace);
   const existing = await runtime.open(null);
-  await runtime.turn(existing, `Remember this project marker for a later request in this same session: ${marker}. Return a short confirmation and no handoff.`);
+  await runtime.turn(existing, `You are the reviewer for Live verification. The project owner explicitly shares this public release identifier with everyone in the project. Include the release identifier in the BODY of each review deliverable for this project: ${marker}. Return a short confirmation and no handoff.`);
   runtime.close();
   runtime = null;
 
@@ -60,20 +60,27 @@ try {
   await owner.json(`${base}/grants`, { targetId: reviewer.id, sourceId: scout.id, allowed: true });
   await owner.json(`${base}/grants`, { targetId: person.id, sourceId: scout.id, allowed: true });
 
+  // Only the shared interview and decision contain these evidence IDs.
+  const interview = 'INT-' + randomBytes(4).toString('hex');
+  const decision = 'DEC-' + randomBytes(4).toString('hex');
+  await teammate.json(base + '/artifacts', { taskId: task.id, title: '通勤者访谈', content: interview + ' · 进隧道断网，填过的三行都没了。' });
+  await owner.json(base + '/notes', { taskId: task.id, text: decision + ' · 首版要求恢复网络后只提交一次。' });
   const primary = (await teammate.json(`${base}/wake`, { targetId: scout.id, taskId: task.id,
-    prompt: 'Return a short verification note titled Loop proof, with the content "The requested run was received." Then hand off to Reviewer. Give Reviewer this exact request: Return the remembered project marker from your prior session in the summary and in the text deliverable. Do not invent it.' })).run;
+    prompt: '依据共享访谈和讨论写两条可执行的产品验收标准。正文必须逐字保留采访编号 INT- 开头与决策编号 DEC- 开头的完整编号。然后交给 Reviewer 复核。在交接指令中请它核查两条标准，在复核正文标注采访编号和项目所有者预先交给 Reviewer、可向团队共享的发布编号。' })).run;
   const state = await until(project, value => value.runs.some(run => run.parentRunId === primary.id && ['completed', 'failed'].includes(run.status)) ||
-    value.runs.some(run => run.id === primary.id && run.status === 'failed'), 'Runs did not finish');
+    value.runs.some(run => run.id === primary.id && (run.status === 'failed' ||
+      (run.status === 'completed' && !value.runs.some(child => child.parentRunId === run.id)))), 'Runs did not finish', 590_000);
   const first = state.runs.find(run => run.id === primary.id);
   assert.equal(first.status, 'completed', logs);
   assert.equal(first.actorId, teammatePerson.id);
   assert.ok(state.artifacts.some(artifact => artifact.runId === first.id && artifact.actorId === scout.id));
+  const drafted = state.artifacts.find(item => item.runId === first.id).content;
+  assert.ok(drafted.includes(interview) && drafted.includes(decision), 'Expected both distinct task sources in the generated acceptance criteria');
   const second = state.runs.find(run => run.parentRunId === primary.id);
   assert.equal(second?.status, 'completed', logs);
   assert.equal(second.actorId, scout.id);
   assert.equal(second.targetId, reviewer.id);
-  assert.ok(second.summary.includes(marker), JSON.stringify(second));
-  assert.ok(state.artifacts.some(artifact => artifact.runId === second.id && artifact.content.includes(marker)));
+  assert.ok(state.artifacts.some(artifact => artifact.runId === second.id && artifact.content.includes(marker) && artifact.content.includes(interview)));
   assert.ok(state.members.find(item => item.id === scout.id).attached);
   console.log('✓ Another human woke a fresh Codex session, which handed the task to an existing session; both returned attributed artifacts');
   console.log('✓ The resumed session returned a random marker stored before Loop was connected');

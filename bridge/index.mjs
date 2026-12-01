@@ -15,7 +15,7 @@ function briefFor(job) {
     'The project data starts below.',
     JSON.stringify({
       project: job.project, task: job.task, agent: job.agentName, requester: job.requester,
-      request: job.prompt, allowedHandoffTargets: job.handoffTargets,
+      request: job.prompt, sharedTaskMaterials: job.materials, allowedHandoffTargets: job.handoffTargets,
     }, null, 2),
   ].join('\n');
 }
