@@ -1,0 +1,190 @@
+import {
+  activity, field, hash, id, makeProject, makeTask, mayWake, memberOf, now,
+  projectAccess, requireThat, secret, taskOf, wake,
+} from './store.mjs';
+import { publicPerson } from './auth.mjs';
+
+export const ONLINE_MS = 20_000;
+export const isOnline = bridge => Boolean(bridge && !bridge.revokedAt && Date.now() - Date.parse(bridge.lastSeen) < ONLINE_MS);
+
+function bridgeFor(state, project, actorId, bridgeId) {
+  const bridge = Object.hasOwn(state.bridges, bridgeId) ? state.bridges[bridgeId] : null;
+  requireThat(bridge?.ownerId === actorId && bridge.projectId === project.id && !bridge.revokedAt, 404, '找不到这个连接器');
+  return bridge;
+}
+
+function publicProject(state, project, actorId) {
+  return {
+    ...project,
+    members: project.members.map(member => {
+      if (member.kind === 'human') return { ...publicPerson(state.people[member.id]), kind: 'human' };
+      const { threadId, bridgeId, ...visible } = member;
+      return {
+        ...visible,
+        attached: Boolean(threadId),
+        online: isOnline(state.bridges[bridgeId]),
+      };
+    }),
+    runs: project.runs.map(({ lease, ...run }) => run),
+    bridges: Object.values(state.bridges).filter(bridge => bridge.projectId === project.id && bridge.ownerId === actorId && !bridge.revokedAt)
+      .map(({ id, name, candidates, lastSeen }) => ({ id, name, candidates, online: isOnline({ lastSeen }) })),
+  };
+}
+
+export function handleProjects({ req, route, body, store, person }) {
+  const [, , resource, projectId, action, itemId] = route;
+  const actorId = person.id;
+
+  if (req.method === 'GET' && resource === 'projects' && !projectId) {
+    return store.read(state => Object.values(state.projects)
+      .filter(project => memberOf(project, actorId))
+      .map(({ id, name, description }) => ({ id, name, description })));
+  }
+  if (req.method === 'POST' && resource === 'projects' && !projectId) {
+    const name = field(body.name, 70, '项目名称');
+    const description = field(body.description, 1000, '项目目标', true);
+    return store.write(state => {
+      const project = makeProject(actorId, name, description);
+      state.projects[project.id] = project;
+      return { id: project.id };
+    });
+  }
+  if (req.method === 'POST' && resource === 'join' && !projectId) {
+    const token = field(body.token, 80, '邀请凭证');
+    return store.write(state => {
+      const invite = state.invites[hash(token)];
+      requireThat(invite && invite.expires > Date.now(), 404, '邀请已使用或过期');
+      const project = state.projects[invite.projectId];
+      if (!memberOf(project, actorId)) {
+        project.members.push({ id: actorId, kind: 'human' });
+        delete state.invites[hash(token)];
+        activity(project, 'join', actorId);
+      }
+      return { id: project.id };
+    });
+  }
+  requireThat(resource === 'projects' && projectId, 404, '找不到这个入口');
+
+  if (req.method === 'GET' && !action) {
+    return store.read(state => publicProject(state, projectAccess(state, projectId, actorId), actorId));
+  }
+  requireThat(req.method === 'POST', 404, '找不到这个入口');
+  return store.write(state => {
+    const project = projectAccess(state, projectId, actorId);
+    if (action === 'invite') {
+      requireThat(actorId === project.ownerId, 403, '只有项目创建者可以生成邀请');
+      for (const [key, invite] of Object.entries(state.invites)) if (invite.expires <= Date.now()) delete state.invites[key];
+      const token = secret();
+      state.invites[hash(token)] = { projectId, expires: Date.now() + 86400_000 };
+      return { token };
+    }
+    if (action === 'tasks' && !itemId) {
+      return makeTask(project, actorId, field(body.title, 100, '任务名称'),
+        field(body.brief, 4000, '任务说明'), field(body.acceptance, 2000, '验收要求', true));
+    }
+    if (action === 'tasks' && itemId) {
+      const task = taskOf(project, itemId);
+      requireThat(['done', 'open'].includes(body.status), 400, '任务状态无效');
+      if (task.status === body.status) return task;
+      if (body.status === 'done') {
+        requireThat(!project.runs.some(run => run.taskId === task.id && ['queued', 'running'].includes(run.status)),
+          409, '还有运行中的请求，请等待结果后再验收');
+        task.reviewedBy = actorId;
+        task.reviewedAt = now();
+      } else {
+        delete task.reviewedBy;
+        delete task.reviewedAt;
+      }
+      task.status = body.status;
+      activity(project, body.status === 'done' ? 'accepted' : 'reopened', actorId, { taskId: task.id });
+      return task;
+    }
+    if (action === 'notes') {
+      const task = taskOf(project, body.taskId);
+      const note = { id: id(), actorId, taskId: task.id, text: field(body.text, 4000, '讨论内容'), at: now() };
+      project.notes.push(note);
+      activity(project, 'note', actorId, { taskId: task.id });
+      return note;
+    }
+    if (action === 'wake') {
+      const target = memberOf(project, body.targetId);
+      requireThat(!target?.example, 409, '这是示例 Agent，请连接自己的 Codex');
+      return wake(project, actorId, body.targetId, body.taskId, field(body.prompt, 3000, '请求内容'));
+    }
+    if (action === 'requests' && itemId) {
+      const request = project.requests.find(item => item.id === itemId && item.targetId === actorId);
+      requireThat(request, 404, '找不到给你的关注请求');
+      if (!request.acknowledgedAt) {
+        request.acknowledgedAt = now();
+        activity(project, 'acknowledged', actorId, { taskId: request.taskId, requestId: request.id });
+      }
+      return request;
+    }
+    if (action === 'grants') {
+      const source = memberOf(project, body.sourceId);
+      const target = memberOf(project, body.targetId);
+      requireThat(source && target && source.id !== target.id && !source.example && !target.example, 400, '请选择两个可协作的成员');
+      requireThat((target.kind === 'human' ? target.id : target.ownerId) === actorId, 403, '只有该成员或 Agent 所有者可以管理授权');
+      requireThat(typeof body.allowed === 'boolean', 400, '授权状态无效');
+      const existing = project.grants.some(grant => grant.sourceId === source.id && grant.targetId === target.id);
+      if (body.allowed === existing) return {};
+      if (body.allowed) project.grants.push({ sourceId: source.id, targetId: target.id, createdAt: now() });
+      else {
+        project.grants = project.grants.filter(grant => grant.sourceId !== source.id || grant.targetId !== target.id);
+        if (!mayWake(project, source, target)) {
+          for (const run of project.runs) {
+            if (run.status === 'queued' && run.actorId === source.id && run.targetId === target.id) {
+              run.status = 'cancelled';
+              run.error = '授权已撤销';
+              run.finishedAt = now();
+              activity(project, 'cancelled', actorId, { taskId: run.taskId, runId: run.id });
+            }
+          }
+        }
+      }
+      activity(project, body.allowed ? 'granted' : 'revoked', actorId, { sourceId: source.id, targetId: target.id });
+      return {};
+    }
+    if (action === 'bridges' && !itemId) {
+      const name = field(body.name, 50, '连接器名称');
+      const token = secret();
+      const bridge = {
+        id: id(), projectId, ownerId: actorId, name, keyHash: hash(token),
+        lastSeen: null, candidates: [], expires: Date.now() + 15 * 60_000,
+      };
+      state.bridges[bridge.id] = bridge;
+      return { id: bridge.id, token };
+    }
+    if (action === 'bridges' && itemId) {
+      const bridge = bridgeFor(state, project, actorId, itemId);
+      bridge.revokedAt = now();
+      bridge.candidates = [];
+      for (const run of project.runs) {
+        if (['queued', 'running'].includes(run.status) && memberOf(project, run.targetId)?.bridgeId === bridge.id) {
+          run.status = 'cancelled';
+          run.error = '连接器已断开';
+          run.finishedAt = now();
+          activity(project, 'cancelled', actorId, { taskId: run.taskId, runId: run.id });
+        }
+      }
+      activity(project, 'bridgeRevoked', actorId);
+      return {};
+    }
+    if (action === 'agents' && !itemId) {
+      const name = field(body.name, 40, 'Agent 名称');
+      const bridge = bridgeFor(state, project, actorId, body.bridgeId);
+      requireThat(isOnline(bridge), 409, '请先启动本地连接器');
+      const threadId = body.threadId == null ? null : field(body.threadId, 100, '会话 ID');
+      if (threadId) {
+        requireThat(bridge.candidates.some(candidate => candidate.id === threadId), 400, '该会话不在连接器提供的本地范围内');
+        requireThat(!project.members.some(member => member.ownerId === actorId && member.threadId === threadId &&
+          !state.bridges[member.bridgeId]?.revokedAt), 409, '该会话已绑定到另一个 Agent');
+      }
+      const agent = { id: id(), kind: 'agent', ownerId: actorId, bridgeId: bridge.id, name, threadId };
+      project.members.push(agent);
+      activity(project, 'agentJoined', actorId, { targetId: agent.id });
+      return { id: agent.id };
+    }
+    requireThat(false, 404, '找不到这个项目操作');
+  });
+}

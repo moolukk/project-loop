@@ -1,0 +1,95 @@
+import {
+  activity, field, finishRun, hash, mayWake, memberOf, now, requireThat, secret, taskOf,
+} from './store.mjs';
+
+const leaseMs = 5 * 60_000;
+
+export function handleWorker({ req, path, body, store }) {
+  const token = req.headers.authorization?.match(/^Bearer ([\w-]{20,100})$/)?.[1];
+  requireThat(token, 401, '缺少连接器凭证');
+  requireThat(req.method === 'POST', 404, '找不到这个连接器操作');
+  return store.write(state => {
+    const bridge = Object.values(state.bridges).find(item => item.keyHash === hash(token));
+    requireThat(bridge && !bridge.revokedAt && (bridge.lastSeen || bridge.expires > Date.now()), 401, '连接器凭证已撤销或过期');
+    const project = state.projects[bridge.projectId];
+    bridge.lastSeen = now();
+
+    if (path === '/worker/heartbeat') {
+      if (body.candidates !== undefined) {
+        requireThat(Array.isArray(body.candidates) && body.candidates.length <= 60, 400, '会话列表无效');
+        bridge.candidates = body.candidates.map(candidate => ({
+          id: field(candidate?.id, 100, '会话 ID'),
+          title: field(candidate?.title, 120, '会话名称', true),
+          updatedAt: field(candidate?.updatedAt, 40, '更新时间', true),
+        }));
+      }
+      return {};
+    }
+
+    if (path === '/worker/claim') {
+      for (const run of project.runs) {
+        const target = memberOf(project, run.targetId);
+        if (target?.bridgeId !== bridge.id) continue;
+        if (run.status === 'running' && Date.now() - Date.parse(run.startedAt) > leaseMs) {
+          finishRun(project, run, { error: '运行超时，结果未回传。请在本地 Codex 核对后再提交新请求。' });
+        }
+      }
+      if (project.runs.some(run => run.status === 'running' && memberOf(project, run.targetId)?.bridgeId === bridge.id)) return {};
+      for (const run of project.runs) {
+        const target = memberOf(project, run.targetId);
+        if (run.status !== 'queued' || target?.bridgeId !== bridge.id) continue;
+        if (!mayWake(project, memberOf(project, run.actorId), target)) {
+          run.status = 'cancelled';
+          run.error = '授权已撤销';
+          run.finishedAt = now();
+          activity(project, 'cancelled', run.actorId, { taskId: run.taskId, runId: run.id });
+          continue;
+        }
+        run.status = 'running';
+        run.startedAt = now();
+        run.lease = secret();
+        const task = taskOf(project, run.taskId);
+        activity(project, 'running', run.targetId, { taskId: run.taskId, runId: run.id });
+        return {
+          runId: run.id, lease: run.lease, threadId: target.threadId, prompt: run.prompt,
+          project: { name: project.name, description: project.description },
+          task: { title: task.title, brief: task.brief, acceptance: task.acceptance },
+          agentName: target.name,
+          requester: state.people[run.actorId]?.name || memberOf(project, run.actorId).name,
+          handoffTargets: run.parentRunId ? [] : project.members.filter(member => !member.example && mayWake(project, target, member))
+            .map(member => ({ id: member.id, kind: member.kind, name: state.people[member.id]?.name || member.name })),
+        };
+      }
+      return {};
+    }
+
+    if (path === '/worker/bind' || path === '/worker/finish') {
+      const run = project.runs.find(item => item.id === body.runId);
+      const agent = run && memberOf(project, run.targetId);
+      requireThat(agent?.bridgeId === bridge.id && run.lease === body.lease, 404, '找不到这个运行凭证');
+      if (path === '/worker/finish' && ['completed', 'failed'].includes(run.status)) return {};
+      requireThat(run.status === 'running', 409, '运行已经停止');
+      if (path === '/worker/bind') {
+        const threadId = field(body.threadId, 100, '会话 ID');
+        requireThat(!agent.threadId || agent.threadId === threadId, 409, 'Agent 已绑定到另一条会话');
+        requireThat(!project.members.some(member => member.id !== agent.id && member.ownerId === bridge.ownerId &&
+          member.threadId === threadId && !state.bridges[member.bridgeId]?.revokedAt), 409, '该会话已绑定到另一个 Agent');
+        agent.threadId = threadId;
+        return {};
+      }
+      const error = field(body.error, 400, '错误信息', true);
+      const summary = field(body.summary, 3000, '结果摘要', Boolean(error));
+      const content = error ? '' : field(body.content, 20_000, '交付物内容', true);
+      finishRun(project, run, {
+        error, summary, content,
+        title: content ? field(body.title, 100, '交付物标题') : '',
+        handoff: !error && body.handoff ? {
+          targetId: field(body.handoff.targetId, 100, '接手人'),
+          prompt: field(body.handoff.prompt, 3000, '交接说明'),
+        } : null,
+      });
+      return {};
+    }
+    requireThat(false, 404, '找不到这个连接器操作');
+  });
+}

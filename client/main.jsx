@@ -1,0 +1,574 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Bell, Check, ChevronDown, ChevronRight,
+  Circle, ClipboardList, Code2, Copy, FileText, Folder, GitFork, LayoutGrid, Link2, ListFilter,
+  MessageSquare, Plus, Radio, Terminal, User, UserPlus, X, Zap,
+} from 'lucide-react';
+import { api, writeClipboard } from './api.js';
+import './styles.css';
+
+const clock = value => value ? new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '';
+const member = (project, id) => project.members.find(item => item.id === id);
+const name = (project, id) => member(project, id)?.name || '项目成员';
+const runLabels = { queued: '等待执行', running: '运行中', completed: '已回传', failed: '运行失败', cancelled: '已取消' };
+const eventLabels = {
+  task: '创建了任务', wake: '发起了唤醒', running: '开始执行', completed: '回传了结果',
+  failed: '执行失败', cancelled: '取消了请求', accepted: '验收了任务', reopened: '重新打开了任务',
+  note: '留下了讨论', join: '加入了项目', attention: '请求成员关注', acknowledged: '确认了关注请求',
+  granted: '更新了唤醒授权', revoked: '撤销了唤醒授权', agentJoined: '接入了 Agent', bridgeRevoked: '断开了连接器',
+};
+
+function Logo() {
+  return <div className="brand"><span className="brand-glyph"><i /><i /><i /><i /></span><span>Project Loop</span></div>;
+}
+
+function Avatar({ participant, small = false }) {
+  const agent = participant?.kind === 'agent';
+  return <span className={`avatar ${agent ? 'agent' : 'human'} ${small ? 'sm' : ''}`} aria-hidden="true">
+    {agent ? <Code2 size={small ? 13 : 17} /> : (Array.from(participant?.name || '人')[0] || <User size={14} />)}
+  </span>;
+}
+
+function Button({ icon: Icon, children, variant = '', ...props }) {
+  return <button className={`button ${variant}`} {...props}>{Icon && <Icon size={15} />}{children}</button>;
+}
+
+function Modal({ title, close, children, description }) {
+  const panel = useRef();
+  useEffect(() => {
+    const previous = document.activeElement;
+    const oldOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    panel.current.focus();
+    return () => { document.body.style.overflow = oldOverflow; previous?.focus(); };
+  }, []);
+  return <div className="overlay" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
+    <section ref={panel} tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-label={title} onKeyDown={event => {
+      if (event.key === 'Escape') close();
+      if (event.key !== 'Tab') return;
+      const tabbable = Array.from(panel.current.querySelectorAll('button, a[href], input, textarea, select'))
+        .filter(element => !element.disabled && element.getClientRects().length);
+      const first = tabbable[0], last = tabbable.at(-1);
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    }}>
+      <div className="modal-title"><h2>{title}</h2><button className="icon-button" aria-label="关闭" onClick={close}><X size={19} /></button></div>
+      {description && <p className="muted">{description}</p>}
+      {children}
+    </section>
+  </div>;
+}
+
+function Login({ config, onLogin, error }) {
+  const [demoName, setDemoName] = useState('');
+  const [sample, setSample] = useState(!sessionStorage.getItem('loop-invite'));
+  const [pending, setPending] = useState(false);
+  const [formError, setFormError] = useState('');
+  return <main className="login">
+    <div className="login-main">
+      <Logo />
+      <div className="login-copy">
+        <div className="eyebrow"><span className="dot green" /> 项目协作工作台</div>
+        <h1>一起做项目。</h1>
+        <p>把人、Agent 和交付物放进同一个项目。发出请求，看到结果，从同一项任务继续。</p>
+        {sessionStorage.getItem('loop-invite') && <div className="callout"><UserPlus size={16} /> 登录后即可接受邀请。</div>}
+        {config.github && <a className="button primary" href="/auth/github"><GitFork size={17} /> 使用 GitHub 登录 <ArrowUpRight size={14} /></a>}
+        {config.localGithub && <div className="local-instructions">
+          <div><Terminal size={16} /> {config.github ? '或使用本机 GitHub CLI' : '使用本机 GitHub 登录'}</div>
+          <code>npm run login -- --open</code>
+        </div>}
+        {config.demo && <form className="login-form" onSubmit={async event => {
+          event.preventDefault();
+          setPending(true);
+          setFormError('');
+          try { onLogin((await api('/auth/demo', { name: demoName, sample })).person); }
+          catch (error) { setFormError(error.message); }
+          finally { setPending(false); }
+        }}>
+          <label htmlFor="demo-name">演示身份</label>
+          <div className="inline-form"><input id="demo-name" placeholder="输入你的显示名称" value={demoName} onChange={event => setDemoName(event.target.value)} maxLength={40} required />
+            <Button icon={ArrowRight} variant={config.github ? '' : 'primary'} disabled={pending}>进入演示</Button></div>
+          <label className="checkbox"><input type="checkbox" checked={sample} onChange={event => setSample(event.target.checked)} /> 带入示例项目</label>
+        </form>}
+        {!config.localGithub && !config.github && !config.demo && <p className="muted">工作台尚未配置登录方式。</p>}
+        {(error || formError) && <p className="error" role="alert">{formError || error}</p>}
+      </div>
+    </div>
+    <div className="login-visual" aria-hidden="true">
+      <div className="visual-diagram">
+        <div className="visual-path" /><div className="visual-card visual-task"><ClipboardList size={23} /><div>项目任务<small>设计首次协作流程</small></div></div>
+        <div className="visual-card visual-agent"><Code2 size={21} /><div>Scout<small>本地 Codex</small></div></div>
+        <div className="visual-card visual-person"><User size={21} /><div>项目成员<small>验收与接力</small></div></div>
+        <div className="visual-card visual-delivery"><FileText size={21} /><div>交付物<small>回到原任务</small></div></div>
+      </div>
+    </div>
+  </main>;
+}
+
+function TaskTitle({ project, task, onEditStatus }) {
+  const index = project.tasks.findIndex(item => item.id === task.id);
+  const complete = task.status === 'done';
+  return <>
+    <div className="title-row">
+      <div className="status-line"><span className="task-number">LOOP-{String(index + 1).padStart(2, '0')}</span><span className={`tag ${complete ? 'green-tag' : ''}`}><span className="dot" />{complete ? '已验收' : '进行中'}</span></div>
+      <Button icon={complete ? ArrowLeft : Check} onClick={onEditStatus}>{complete ? '重新打开' : '验收任务'}</Button>
+    </div>
+    <h1>{task.title}</h1>
+    <p className="task-brief">{task.brief}</p>
+    {task.acceptance && <div className="acceptance"><ListFilter size={17} /><div><strong>验收要求</strong><p>{task.acceptance}</p></div></div>}
+    {complete && <p className="review-by"><Check size={14} /> {name(project, task.reviewedBy)} 已验收 · {clock(task.reviewedAt)}</p>}
+  </>;
+}
+
+function RunCard({ run, project, details }) {
+  const author = member(project, run.targetId);
+  const output = project.artifacts.find(item => item.id === run.artifactId);
+  return <article className="run-card">
+    <header className="run-head">
+      <Avatar participant={author} small />
+      <div className="run-identity"><strong>{author?.name || 'Agent'}</strong><span>{name(project, run.actorId)} {run.parentRunId ? '接力' : '唤醒'} · {clock(run.createdAt)}</span></div>
+      <span className={`tag status-${run.status}`}><span className="dot" />{runLabels[run.status]}</span>
+    </header>
+    <div className="run-body">
+      <p className="run-prompt">{run.prompt}</p>
+      {run.summary && <p>{run.summary}</p>}
+      {run.error && <p className="error">{run.error}</p>}
+      {run.handoffError && <p className="error">交接未执行。{run.handoffError}</p>}
+      {output && <button className="artifact-link" onClick={() => details(output)}>
+        <span className="file-icon"><FileText size={17} /></span>
+        <span><strong>{output.title}</strong><small>查看交付物</small></span><ArrowUpRight size={16} />
+      </button>}
+    </div>
+  </article>;
+}
+
+function TaskView({ project, task, me, runAction, open }) {
+  const [tab, setTab] = useState('output');
+  const [message, setMessage] = useState('');
+  const [target, setTarget] = useState('');
+  const [sending, setSending] = useState(false);
+  const taskRuns = project.runs.filter(run => run.taskId === task.id).toReversed();
+  const notes = project.notes.filter(note => note.taskId === task.id);
+  const requests = project.requests.filter(request => request.taskId === task.id);
+  const available = project.members.filter(item => item.id !== me.id && !item.example && (
+    (item.kind === 'agent' && item.ownerId === me.id) || project.grants.some(grant => grant.sourceId === me.id && grant.targetId === item.id)
+  ));
+  async function submit(event) {
+    event.preventDefault();
+    if (!message.trim() || sending) return;
+    setSending(true);
+    const recipient = available.find(item => item.id === target);
+    try {
+      const ok = await runAction(recipient ? 'wake' : 'notes',
+        recipient ? { taskId: task.id, targetId: recipient.id, prompt: message } : { taskId: task.id, text: message });
+      if (ok) { setMessage(''); setTab(recipient?.kind === 'agent' ? 'output' : 'discussion'); }
+    } finally { setSending(false); }
+  }
+  return <section className="task-view">
+    <div className="task-top"><TaskTitle project={project} task={task} onEditStatus={() => runAction(`tasks/${task.id}`, { status: task.status === 'done' ? 'open' : 'done' })} /></div>
+    <div className="task-tabs" role="tablist" aria-label="任务详情">
+      <button role="tab" aria-selected={tab === 'output'} onClick={() => setTab('output')}><FileText size={15} /> 运行与交付 <span>{taskRuns.length}</span></button>
+      <button role="tab" aria-selected={tab === 'discussion'} onClick={() => setTab('discussion')}><MessageSquare size={15} /> 讨论 <span>{notes.length + requests.length}</span></button>
+    </div>
+    <div className="task-content" role="tabpanel">
+      {tab === 'output' ? taskRuns.length ? taskRuns.map(run => <RunCard key={run.id} run={run} project={project} details={artifact => open({ type: 'artifact', artifact })} />) :
+        <div className="empty-inline"><Radio size={19} /><div><strong>还没有运行记录</strong><p>选择一个已授权的 Agent，把具体工作交给它。</p></div></div> :
+        <div className="discussions">
+          {!notes.length && !requests.length && <div className="empty-inline"><MessageSquare size={19} /><div><strong>还没有讨论</strong><p>在任务下留一条消息，或请授权成员关注。</p></div></div>}
+          {notes.map(note => <article key={note.id} className="discussion"><Avatar participant={member(project, note.actorId)} small /><div><strong>{name(project, note.actorId)}</strong> <time>{clock(note.at)}</time><p>{note.text}</p></div></article>)}
+          {requests.map(request => <article key={request.id} className="discussion"><Avatar participant={member(project, request.actorId)} small /><div><strong>{name(project, request.actorId)}</strong> <time>{clock(request.createdAt)}</time><p>请求 {name(project, request.targetId)} 关注</p><p>{request.prompt}</p>
+            {request.acknowledgedAt ? <span className="tag green-tag">已确认</span> : request.targetId === me.id && <Button icon={Check} onClick={() => runAction(`requests/${request.id}`, {})}>确认收到</Button>}</div></article>)}
+        </div>}
+    </div>
+    <form className="composer" onSubmit={submit}>
+      <textarea aria-label="任务消息" maxLength={target ? 3000 : 4000} rows={2} value={message} onChange={event => setMessage(event.target.value)}
+        placeholder={target ? '写下具体的工作请求…' : '在这项任务下留条消息…'} />
+      <div className="composer-controls"><label className="select-shell"><span>@</span><select aria-label="选择请求对象" value={available.some(item => item.id === target) ? target : ''} onChange={event => setTarget(event.target.value)}>
+        <option value="">项目讨论</option>
+        {available.filter(item => task.status !== 'done').map(item => <option value={item.id} key={item.id}>{item.kind === 'agent' ? '唤醒' : '请关注'} {item.name}</option>)}
+      </select><ChevronDown size={13} /></label><Button variant="primary" icon={target ? Zap : ArrowRight} disabled={!message.trim() || sending || (target && task.status === 'done')}>{target ? '发送请求' : '发送'}</Button></div>
+    </form>
+  </section>;
+}
+
+function Sidebar({ projects, project, task, view, me, selectProject, selectTask, setView, open, logout }) {
+  return <aside className="sidebar">
+    <div className="sidebar-top"><Logo /><button className="icon-button add-project" aria-label="创建项目" title="创建项目" onClick={() => open({ type: 'project' })}><Plus size={18} /></button></div>
+    <div className="project-picker"><span className="project-icon"><Folder size={16} /></span>
+      <select aria-label="选择项目" value={project?.id || ''} onChange={event => selectProject(event.target.value)}>
+        {!project && <option value="">选择项目</option>}{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select><ChevronDown size={14} /></div>
+    {project && <div className="sidebar-scroll">
+      <div className="sidebar-section"><span>工作台</span></div>
+      <button className={`nav-row ${view === 'overview' ? 'selected' : ''}`} onClick={() => setView('overview')}><LayoutGrid size={16} /> 项目概览</button>
+      <button className={`nav-row ${view === 'activity' ? 'selected' : ''}`} onClick={() => setView('activity')}><Radio size={16} /> 活动记录</button>
+      <div className="sidebar-section tasks-section"><span>项目任务</span><button className="icon-button" aria-label="新建任务" title="新建任务" onClick={() => open({ type: 'task' })}><Plus size={16} /></button></div>
+      {project.tasks.map(item => <button key={item.id} className={`nav-row task-nav ${view === 'task' && item.id === task?.id ? 'selected' : ''}`} onClick={() => selectTask(item.id)}>
+        {item.status === 'done' ? <Check size={15} className="green-text" /> : <Circle size={13} />}
+        <span>{item.title}</span>{view === 'task' && item.id === task?.id && <ChevronRight size={14} />}
+      </button>)}
+    </div>}
+    <div className="sidebar-bottom"><Avatar participant={me} /><span><strong>{me.name}</strong><small>{me.provider === 'github' ? '@' + me.login : '演示身份'}</small></span><button className="logout" onClick={logout}>退出</button></div>
+  </aside>;
+}
+
+function People({ project, me, open, selectTask, runAction }) {
+  const pending = project.requests.filter(request => request.targetId === me.id && !request.acknowledgedAt);
+  const humans = project.members.filter(item => item.kind === 'human');
+  const agents = project.members.filter(item => item.kind === 'agent');
+  return <aside className="people-panel">
+    <div className="panel-title"><div><h2>项目成员</h2><p>人和 Agent 一起参与</p></div>
+      {project.ownerId === me.id && <button className="icon-button invite" title="邀请成员" aria-label="邀请成员" onClick={() => open({ type: 'invite' })}><UserPlus size={17} /></button>}</div>
+    <div className="member-group"><h3>人 <span>{humans.length}</span></h3>
+      {humans.map(item => <button key={item.id} className="member-row" onClick={() => open({ type: 'member', memberId: item.id })}>
+        <Avatar participant={item} /><span><strong>{item.name} {item.id === me.id && <small>你</small>}</strong><span>{item.login ? '@' + item.login : '演示成员'}</span></span><ChevronRight size={15} /></button>)}
+    </div>
+    <div className="member-group"><h3>Agent <span>{agents.length}</span></h3>
+      {agents.map(item => <button key={item.id} className="member-row" onClick={() => open({ type: 'member', memberId: item.id })}>
+        <Avatar participant={item} /><span><strong>{item.name}</strong><span>{item.example ? '示例会话' : item.attached ? 'Codex 会话' : '首次唤醒时新建会话'}</span></span>
+        <i className={`dot ${item.online ? 'green' : ''}`} title={item.online ? '连接器在线' : '连接器离线'} /></button>)}
+      <Button variant="dashed" icon={Plus} onClick={() => open({ type: 'agent' })}>接入 Agent</Button>
+    </div>
+    <div className="people-footer"><h3><Bell size={15} /> 需要你关注 {pending.length > 0 && <span className="tag">{pending.length}</span>}</h3>
+      {pending.length ? pending.map(item => <div className="attention" key={item.id}>
+        <button onClick={() => selectTask(item.taskId)}>{name(project, item.actorId)} 请求关注 <ArrowUpRight size={13} /></button><p>{item.prompt}</p>
+        <Button icon={Check} onClick={() => runAction(`requests/${item.id}`, {})}>确认收到</Button></div>) : <p className="muted">当前没有关注请求。</p>}
+    </div>
+  </aside>;
+}
+
+function Overview({ project, open, selectTask }) {
+  return <section className="overview">
+    <div className="eyebrow"><Folder size={15} /> 项目概览</div><h1>{project.name}</h1>
+    <p className="task-brief">{project.description || '项目成员可从下方任务开始协作。'}</p>
+    <div className="overview-title"><h2>项目任务</h2><Button variant="primary" icon={Plus} onClick={() => open({ type: 'task' })}>新建任务</Button></div>
+    <div className="overview-list">{project.tasks.map(task => <button key={task.id} onClick={() => selectTask(task.id)}>
+      <span className="file-icon">{task.status === 'done' ? <Check size={17} /> : <ClipboardList size={17} />}</span>
+      <span><strong>{task.title}</strong><small>{task.brief}</small></span>
+      <span className={`tag ${task.status === 'done' ? 'green-tag' : ''}`}>{task.status === 'done' ? '已验收' : '进行中'}</span><ArrowDownRight size={16} />
+    </button>)}</div>
+    {!project.tasks.length && <div className="empty-inline"><ClipboardList size={19} /><div><strong>从第一项任务开始</strong><p>写下希望达成的目标和验收要求。</p></div></div>}
+  </section>;
+}
+
+function Activity({ project, selectTask }) {
+  return <section className="overview">
+    <div className="eyebrow"><Radio size={15} /> {project.name}</div><h1>活动记录</h1>
+    {!project.events.length && <p className="muted">项目还没有活动。</p>}
+    <div className="activity-list">{project.events.toReversed().map(event => <article key={event.id}>
+      <Avatar participant={member(project, event.actorId)} small /><div><span><strong>{name(project, event.actorId)}</strong> {eventLabels[event.type]}{event.targetId && ` · ${name(project, event.targetId)}`}</span>
+        {event.taskId && <button onClick={() => selectTask(event.taskId)}>{project.tasks.find(task => task.id === event.taskId)?.title} <ArrowUpRight size={12} /></button>}</div><time>{clock(event.at)}</time>
+    </article>)}</div>
+  </section>;
+}
+
+function TextForm({ fields, onSubmit, submitLabel }) {
+  const [pending, setPending] = useState(false);
+  return <form className="dialog-form" onSubmit={async event => {
+    event.preventDefault();
+    if (pending) return;
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    setPending(true);
+    try { await onSubmit(values); } finally { setPending(false); }
+  }}>
+    {fields.map(({ key, label, placeholder, max, multiline, required }) => <label key={key}>{label}
+      {multiline ? <textarea name={key} placeholder={placeholder} maxLength={max} required={required} rows={3} /> :
+        <input name={key} placeholder={placeholder} maxLength={max} required={required} />}</label>)}
+    <Button variant="primary" icon={ArrowRight} disabled={pending}>{submitLabel}</Button>
+  </form>;
+}
+
+function InviteDialog({ runAction, notify }) {
+  const [url, setUrl] = useState('');
+  const [pending, setPending] = useState(false);
+  return <div className="dialog-form">
+    <p className="muted">邀请链接仅可接受一次，24 小时失效。新成员会看到这个项目的任务、讨论和交付物。</p>
+    {url ? <><input readOnly value={url} aria-label="项目邀请链接" /><Button icon={Copy} onClick={() => notify(writeClipboard(url), '已复制邀请链接')}>复制链接</Button></> :
+      <Button icon={Link2} variant="primary" disabled={pending} onClick={async () => {
+        setPending(true);
+        try {
+          const result = await runAction('invite', {});
+          if (result) setUrl(new URL(`/#invite=${result.token}`, location.origin).href);
+        } finally { setPending(false); }
+      }}>生成邀请链接</Button>}
+  </div>;
+}
+
+function AgentDialog({ project, runAction, close, notify }) {
+  const [bridgeId, setBridgeId] = useState('');
+  const [command, setCommand] = useState('');
+  const [pending, setPending] = useState(false);
+  const [threadId, setThreadId] = useState('');
+  const [mode, setMode] = useState('new');
+  const bridge = project.bridges.find(item => item.id === bridgeId) || project.bridges.find(item => item.online);
+  const choose = event => { setBridgeId(event.target.value); setThreadId(''); };
+  const execute = async fn => {
+    setPending(true);
+    try { await fn(); } finally { setPending(false); }
+  };
+  return <div className="dialog-form">
+    <p className="muted">Agent 有自己的项目身份。它可以沿用你选择的 Codex 会话，也可以在首次唤醒时新建。</p>
+    <div className="subsection">
+      <h3><Terminal size={16} /> 本地连接器</h3>
+      {project.bridges.length > 0 && <label>连接器<select value={bridge?.id || ''} onChange={choose} aria-label="连接器">
+        {!bridge && <option value="">选择连接器</option>}
+        {project.bridges.map(item => <option key={item.id} value={item.id}>{item.name} · {item.online ? '在线' : item.lastSeen ? '离线' : '待连接'}</option>)}
+      </select></label>}
+      <Button icon={Plus} disabled={pending} onClick={() => execute(async () => {
+        const result = await runAction('bridges', { name: `本地 Codex ${project.bridges.length + 1}` });
+        if (result) {
+          setBridgeId(result.id);
+          setThreadId('');
+          setCommand(`LOOP_BRIDGE_TOKEN=${result.token} npm run bridge -- --origin ${location.origin} --workspace "/path/to/shared-project"`);
+        }
+      })}>生成配对指令</Button>
+      {command && <><p className="muted">在 Project Loop 仓库的终端运行，先把路径换成要分享的目录。</p>
+        <pre className="terminal-code">{command}</pre><Button icon={Copy} onClick={() => notify(writeClipboard(command), '已复制配对指令')}>复制指令</Button></>}
+      {bridge?.online && <span className="tag green-tag"><span className="dot green" /> 本地已连接</span>}
+      {bridge?.lastSeen && <Button variant="quiet" disabled={pending} icon={X} onClick={() => execute(async () => {
+        const result = await runAction(`bridges/${bridge.id}`, {});
+        if (result) { setBridgeId(''); setThreadId(''); setCommand(''); }
+      })}>断开此连接器</Button>}
+    </div>
+    {bridge?.online && <form className="dialog-form" onSubmit={event => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      execute(async () => {
+        const ok = await runAction('agents', { bridgeId: bridge.id, name: fields.get('name'), threadId: mode === 'existing' ? threadId : null });
+        if (ok) close();
+      });
+    }}>
+      <label>Agent 名称<input name="name" required maxLength={40} placeholder="例如，Scout" /></label>
+      <label>会话来源<select value={mode} onChange={event => setMode(event.target.value)}><option value="new">新建 Codex 会话</option><option value="existing">接入已有会话</option></select></label>
+      {mode === 'existing' && <label>本地会话<select aria-label="本地会话" required value={threadId} onChange={event => setThreadId(event.target.value)}>
+        <option value="">{bridge.candidates.length ? '选择一条会话' : '目录内没有可接入的会话'}</option>
+        {bridge.candidates.map(item => <option key={item.id} value={item.id}>{item.title} · {clock(item.updatedAt)}</option>)}
+      </select><small>仅选择可以在本项目继续使用的会话。运行结果会分享给项目成员。</small></label>}
+      <Button icon={ArrowRight} variant="primary" disabled={pending || (mode === 'existing' && !threadId)}>加入项目</Button>
+    </form>}
+  </div>;
+}
+
+function MemberDialog({ project, participant, me, runAction }) {
+  const control = participant.kind === 'agent' ? participant.ownerId === me.id && !participant.example : participant.id === me.id;
+  const [pending, setPending] = useState('');
+  const sources = project.members.filter(item => item.id !== participant.id && !item.example);
+  return <div className="dialog-form">
+    <div className="member-summary"><Avatar participant={participant} /><div><strong>{participant.name}</strong><p className="muted">
+      {participant.kind === 'agent' ? `Agent · ${name(project, participant.ownerId)} 管理` : participant.login ? '@' + participant.login : '演示成员'}
+    </p></div></div>
+    <div className="subsection"><h3><Zap size={16} /> 谁可以发起请求</h3>
+      <p className="muted">{control ? '授权仅在这个项目内生效。撤销后，相应的待执行请求会取消。' : '该成员或 Agent 的所有者可以调整授权。'}</p>
+      {sources.length ? sources.map(source => {
+        const own = participant.kind === 'agent' && source.id === participant.ownerId;
+        const allowed = own || project.grants.some(grant => grant.sourceId === source.id && grant.targetId === participant.id);
+        return <div key={source.id} className="grant-row"><Avatar participant={source} small /><span>{source.name}<small>{source.kind === 'agent' ? 'Agent' : '人'}</small></span>
+          {control && !own ? <label className="checkbox"><input aria-label={`允许 ${source.name} 发起请求`} type="checkbox" checked={allowed} disabled={Boolean(pending)} onChange={async event => {
+            const checked = event.target.checked;
+            setPending(source.id);
+            try { await runAction('grants', { sourceId: source.id, targetId: participant.id, allowed: checked }); }
+            finally { setPending(''); }
+          }} /> {allowed ? '已授权' : '允许'}</label> : <span className="tag">{own ? '所有者' : allowed ? '已授权' : '未授权'}</span>}</div>;
+      }) : <p className="muted">接入 Agent 或邀请成员后，即可添加授权。</p>}
+    </div>
+  </div>;
+}
+
+function Workspace() {
+  const [config, setConfig] = useState(null);
+  const [me, setMe] = useState(null);
+  const [projects, setProjects] = useState([]);
+  const [project, setProject] = useState(null);
+  const [projectId, setProjectId] = useState('');
+  const [taskId, setTaskId] = useState('');
+  const [view, setView] = useState('task');
+  const [modal, open] = useState(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [layout, setLayout] = useState('');
+  const [fetching, setFetching] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const token = params.get('invite');
+    const ticket = params.get('ticket');
+    if (token) sessionStorage.setItem('loop-invite', token);
+    if (token || ticket) history.replaceState(null, '', location.pathname + location.search);
+    if (new URLSearchParams(location.search).get('login') === 'github-failed') setError('GitHub 登录未完成，请重试。');
+    (async () => {
+      const config = await api('/api/me');
+      setConfig(config);
+      if (ticket) setMe((await api('/auth/local/consume', { ticket })).person);
+      else setMe(config.person);
+    })().catch(error => setError(error.message));
+  }, []);
+
+  function selectProject(id) {
+    setProjectId(id);
+    setTaskId('');
+    setView('task');
+    setLayout('');
+  }
+
+  useEffect(() => {
+    if (!me) return;
+    let active = true;
+    setFetching(true);
+    (async () => {
+      let joined;
+      const invite = sessionStorage.getItem('loop-invite');
+      if (invite) {
+        try { joined = (await api('/api/join', { token: invite })).id; }
+        catch (error) { if (active) setError(error.message); }
+        finally { sessionStorage.removeItem('loop-invite'); }
+      }
+      const list = await api('/api/projects');
+      if (!active) return;
+      setProjects(list);
+      const remembered = localStorage.getItem(`loop-project-${me.id}`);
+      selectProject(joined || list.find(item => item.id === remembered)?.id || list[0]?.id || '');
+    })().catch(error => { if (active) setError(error.message); })
+      .finally(() => { if (active) setFetching(false); });
+    return () => { active = false; };
+  }, [me]);
+
+  const generation = useRef(0);
+  useEffect(() => {
+    if (!me || !projectId) return;
+    let active = true;
+    let timer;
+    localStorage.setItem(`loop-project-${me.id}`, projectId);
+    async function refresh() {
+      const sequence = generation.current;
+      try {
+        const updated = await api(`/api/projects/${projectId}`);
+        if (active && generation.current === sequence) setProject(updated);
+      } catch (error) {
+        if (active) setError(error.message);
+      } finally {
+        if (active) timer = setTimeout(refresh, 1400);
+      }
+    }
+    refresh();
+    return () => { active = false; clearTimeout(timer); };
+  }, [me, projectId]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = setTimeout(() => setNotice(''), 3200);
+    return () => clearTimeout(timeout);
+  }, [notice]);
+
+  function selectTask(id) {
+    setTaskId(id);
+    setView('task');
+    setLayout('');
+  }
+
+  async function action(path, body) {
+    setError('');
+    try {
+      const result = await api(`/api/projects/${projectId}/${path}`, body);
+      const sequence = ++generation.current;
+      const updated = await api(`/api/projects/${projectId}`);
+      if (generation.current === sequence) setProject(updated);
+      return result;
+    } catch (error) { setError(error.message); return null; }
+  }
+
+  async function notify(work, message) {
+    try { await work; setNotice(message); }
+    catch { setError('复制失败，可以手动选中内容复制。'); }
+  }
+
+  function login(person) {
+    setError('');
+    setMe(person);
+  }
+  async function logout() {
+    try { await api('/auth/logout', {}); }
+    catch (error) { return setError(error.message); }
+    setMe(null);
+    setProject(null);
+    setProjects([]);
+    setProjectId('');
+    setError('');
+  }
+
+  if (!config) return <div className="boot"><Logo /><p role="status">{error || '正在加载工作台…'}</p></div>;
+  if (!me) return <Login config={config} onLogin={login} error={error} />;
+  const current = project?.id === projectId ? project : null;
+  const task = current?.tasks.find(item => item.id === taskId) || current?.tasks[0];
+  const close = () => open(null);
+  let dialog;
+  if (modal?.type === 'project') dialog = <Modal title="创建项目" close={close}>
+    <TextForm fields={[
+      { key: 'name', label: '项目名称', required: true, max: 70, placeholder: '例如，Launch Studio' },
+      { key: 'description', label: '项目目标', multiline: true, max: 1000, placeholder: '这个项目希望完成什么？' },
+    ]} submitLabel="创建项目" onSubmit={async fields => {
+      setError('');
+      try {
+        const item = await api('/api/projects', fields);
+        setProjects(list => [...list, { ...item, ...fields }]);
+        selectProject(item.id);
+        close();
+      } catch (error) { setError(error.message); }
+    }} />
+  </Modal>;
+  if (current && modal?.type === 'task') dialog = <Modal title="新建任务" close={close}>
+    <TextForm fields={[
+      { key: 'title', label: '任务名称', required: true, max: 100 },
+      { key: 'brief', label: '要做什么', required: true, multiline: true, max: 4000 },
+      { key: 'acceptance', label: '怎样算完成', multiline: true, max: 2000 },
+    ]} submitLabel="创建任务" onSubmit={async fields => {
+      const task = await action('tasks', fields);
+      if (task) { selectTask(task.id); close(); }
+    }} />
+  </Modal>;
+  if (current && modal?.type === 'invite') dialog = <Modal title="邀请成员" close={close}>
+    <InviteDialog runAction={action} notify={notify} />
+  </Modal>;
+  if (current && modal?.type === 'agent') dialog = <Modal title="接入 Agent" close={close}>
+    <AgentDialog project={current} runAction={action} close={close} notify={notify} />
+  </Modal>;
+  if (current && modal?.type === 'member') {
+    const participant = member(current, modal.memberId);
+    if (participant) dialog = <Modal title="成员与授权" close={close}><MemberDialog project={current} participant={participant} me={me} runAction={action} /></Modal>;
+  }
+  if (current && modal?.type === 'artifact') {
+    const output = modal.artifact;
+    dialog = <Modal title={output.title} description={`${name(current, output.actorId)} · ${clock(output.createdAt)}`} close={close}>
+      <pre className="artifact-content">{output.content}</pre>
+      <Button icon={Copy} onClick={() => notify(writeClipboard(output.content), '已复制交付物')}>复制内容</Button>
+    </Modal>;
+  }
+  return <div className={`workspace ${layout}`}>
+    <Sidebar projects={projects} project={current} task={task} view={view} me={me} selectProject={selectProject}
+      selectTask={selectTask} setView={page => { setView(page); setLayout(''); }} open={open} logout={logout} />
+    <div className="work-column">
+      <header className="topbar"><button className="mobile-nav icon-button" aria-label="展开项目导航" onClick={() => setLayout(layout === 'show-nav' ? '' : 'show-nav')}><LayoutGrid size={17} /></button>
+        <span className="crumb-root">项目空间</span>{current && <><ChevronRight size={14} /><strong>{current.name}</strong></>}
+        {current && <button className="mobile-people icon-button" aria-label="展开项目成员" onClick={() => setLayout(layout === 'show-people' ? '' : 'show-people')}><User size={17} /></button>}
+        {me.provider === 'demo' && <span className="demo-badge">演示</span>}
+      </header>
+      <main className="work">
+        {current ? view === 'activity' ? <Activity project={current} selectTask={selectTask} /> :
+          view === 'task' && task ? <TaskView key={task.id} task={task} project={current} me={me} runAction={action} open={open} /> :
+          <Overview project={current} open={open} selectTask={selectTask} /> :
+          <section className="overview empty-project"><Folder size={25} /><h1>{fetching || projectId ? '正在载入项目…' : '创建你的第一个项目'}</h1>
+            {!fetching && !projectId && <><p className="muted">从一个清楚的项目目标开始，再邀请同事和 Agent 加入。</p><Button variant="primary" icon={Plus} onClick={() => open({ type: 'project' })}>创建项目</Button></>}</section>}
+      </main>
+    </div>
+    {current && <People project={current} me={me} open={open} selectTask={selectTask} runAction={action} />}
+    {dialog}
+    {(error || notice) && <div className={`toast ${error ? 'toast-error' : ''}`} role={error ? 'alert' : 'status'}><span>{error || notice}</span><button className="icon-button" aria-label="关闭提示" onClick={() => { setError(''); setNotice(''); }}><X size={16} /></button></div>}
+  </div>;
+}
+
+createRoot(document.getElementById('root')).render(<Workspace />);

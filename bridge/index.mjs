@@ -1,0 +1,114 @@
+import { parseArgs } from 'node:util';
+import { setTimeout as wait } from 'node:timers/promises';
+import { CodexRuntime } from './codex.mjs';
+
+const { values } = parseArgs({
+  options: { origin: { type: 'string', default: 'http://127.0.0.1:4738' }, workspace: { type: 'string' } },
+});
+
+function briefFor(job) {
+  return [
+    'You are responding as a member of a shared Project Loop task.',
+    'Only share information intended for all members of this project. Keep unrelated prior conversation private.',
+    'Work on the supplied task, return a short summary and, if useful, a textual deliverable.',
+    'A handoff is optional. Use it only when the task calls for another participant to act. Your allowed targets are listed. Otherwise return null.',
+    'The project data starts below.',
+    JSON.stringify({
+      project: job.project, task: job.task, agent: job.agentName, requester: job.requester,
+      request: job.prompt, allowedHandoffTargets: job.handoffTargets,
+    }, null, 2),
+  ].join('\n');
+}
+
+const token = process.env.LOOP_BRIDGE_TOKEN;
+async function post(path, body) {
+  const res = await fetch(new URL(`/worker/${path}`, values.origin), {
+    method: 'POST', redirect: 'error',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(8000),
+  });
+  const data = await res.json();
+  if (!res.ok) throw Object.assign(new Error(data.error), { status: res.status });
+  return data;
+}
+
+async function finish(body) {
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try { return await post('finish', body); } catch (error) {
+      if (error.status && error.status < 500 || attempt === 4) throw error;
+      await wait(attempt * 900);
+    }
+  }
+}
+
+let stopping = false;
+let runtime;
+function stop() {
+  stopping = true;
+  runtime?.close();
+}
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);
+
+async function run() {
+  if (!token || !values.workspace) throw new Error('请在项目中生成配对指令，并在待分享的项目目录启动连接器。');
+  const origin = new URL(values.origin);
+  if (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && origin.hostname === '127.0.0.1')) {
+    throw new Error('远程连接器需要 HTTPS 地址');
+  }
+  runtime = await CodexRuntime.connect(values.workspace);
+  await post('heartbeat', { candidates: await runtime.list() });
+  console.log(`连接器已上线 · ${runtime.workspace}`);
+  let nextCatalog = Date.now() + 6000;
+  let fatal = null;
+  const heartbeat = setInterval(async () => {
+    try { await post('heartbeat', {}); } catch (error) {
+      if (error.status === 401) { fatal = error; stop(); }
+    }
+  }, 5000);
+  try {
+    while (!stopping) {
+      if (runtime.failure) throw runtime.failure;
+      let job;
+      try {
+        if (Date.now() >= nextCatalog) {
+          await post('heartbeat', { candidates: await runtime.list() });
+          nextCatalog = Date.now() + 6000;
+        }
+        job = await post('claim', {});
+      } catch (error) {
+        if (error.status === 401 || runtime.failure) throw error;
+        console.error('暂时无法读取项目，正在重连。');
+        await wait(3000);
+        continue;
+      }
+      if (!job.runId) {
+        await wait(850);
+        continue;
+      }
+      const receipt = { runId: job.runId, lease: job.lease };
+      let result;
+      try {
+        const threadId = await runtime.open(job.threadId);
+        if (!job.threadId) await post('bind', { ...receipt, threadId });
+        console.log(`Codex 已接收任务 · ${job.runId.slice(0, 8)} · ${threadId}`);
+        result = await runtime.turn(threadId, briefFor(job));
+      } catch (error) {
+        console.error(`运行未完成 · ${job.runId.slice(0, 8)} · ${error.message}`);
+        result = { error: '本地 Codex 未返回结果。请在连接器终端查看原因后重试。' };
+      }
+      await finish({ ...receipt, ...result }).catch(error => console.error(`结果未能回传 · ${error.message}`));
+      nextCatalog = 0;
+    }
+    if (fatal) throw fatal;
+  } finally {
+    clearInterval(heartbeat);
+    runtime.close();
+  }
+}
+
+run().catch(error => {
+  console.error(error.message);
+  stop();
+  process.exitCode = 1;
+});
