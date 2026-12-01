@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api, writeClipboard } from './api.js';
 import { Overview, taskPhase } from './Overview.jsx';
+import { ProjectRoom } from './ProjectRoom.jsx';
 import { DeskPreview } from './DeskPreview.jsx';
 import { Imprint, Wordmark } from './Imprint.jsx';
 import '@fontsource/instrument-serif/latin-400.css';
@@ -250,7 +251,8 @@ function Workbar({ project, me, view, setView, open }) {
     <button className="workspace-switch" aria-label="切换或创建项目" aria-haspopup="dialog" title="切换或创建项目" onClick={() => open({ type: 'projects' })}>
       <i className="loop-mark" aria-hidden="true"/><strong>Project Loop</strong><ChevronDown size={14}/></button>
     {project && <nav className="work-nav" aria-label="项目导航">
-      <button aria-current={view !== 'activity' ? 'page' : undefined} onClick={() => setView('overview')}>项目概览</button>
+      <button aria-current={view === 'overview' || view === 'task' ? 'page' : undefined} onClick={() => setView('overview')}>项目概览</button>
+      <button aria-current={view === 'room' ? 'page' : undefined} onClick={() => setView('room')}>群会话</button>
       <button aria-current={view === 'activity' ? 'page' : undefined} onClick={() => setView('activity')}>活动记录</button>
     </nav>}
     <div className="bar-end">
@@ -320,7 +322,7 @@ function InviteDialog({ runAction, notify }) {
   const [pending, setPending] = useState(false);
   return <div className="dialog-form">
     {['localhost', '127.0.0.1'].includes(location.hostname) && <p className="callout">当前为本机工作台。请在这台电脑的另一浏览器会话中打开邀请。跨设备加入需要共享的 HTTPS 地址。</p>}
-    <p className="muted">邀请链接仅可接受一次，24 小时失效。新成员会看到这个项目的任务、讨论和交付物。</p>
+    <p className="muted">邀请链接仅可接受一次，24 小时失效。新成员可查看项目的群会话、任务和交付物。</p>
     {url ? <><input readOnly value={url} aria-label="项目邀请链接" /><Button icon={Copy} onClick={() => notify(writeClipboard(url), '已复制邀请链接')}>复制链接</Button></> :
       <Button icon={Link2} variant="primary" disabled={pending} onClick={async () => {
         setPending(true);
@@ -458,7 +460,7 @@ function Workspace() {
   function showLocation(id, pane, task = '', push = true) {
     const url = new URL(location.href);
     url.searchParams.delete('login');
-    for (const [key, value] of Object.entries({ project: id, task, view: pane === 'activity' ? pane : '' })) {
+    for (const [key, value] of Object.entries({ project: id, task, view: ['activity','room'].includes(pane) ? pane : '' })) {
       if (value) url.searchParams.set(key, value);
       else url.searchParams.delete(key);
     }
@@ -472,6 +474,10 @@ function Workspace() {
   }
 
   function selectProject(id) { showLocation(id, 'overview'); }
+  function paneFrom(params) {
+    const view = params.get('view');
+    return ['activity','room'].includes(view) ? view : 'overview';
+  }
 
   useEffect(() => {
     function restore() {
@@ -479,7 +485,7 @@ function Workspace() {
       const id = params.get('project');
       if (projects.some(project => project.id === id)) {
         const task = params.get('task') || '';
-        showLocation(id, task ? 'task' : params.get('view') === 'activity' ? 'activity' : 'overview', task, false);
+        showLocation(id, task ? 'task' : paneFrom(params), task, false);
       }
     }
     window.addEventListener('popstate', restore);
@@ -504,8 +510,8 @@ function Workspace() {
       const params = new URLSearchParams(location.search);
       const linked = list.find(item => item.id === params.get('project'))?.id;
       const id = joined || linked || list.find(item => item.id === remembered)?.id || list[0]?.id || '';
-      const task = id === linked ? params.get('task') || '' : '';
-      showLocation(id, task ? 'task' : id === linked && params.get('view') === 'activity' ? 'activity' : 'overview', task, false);
+      const task = !joined && id === linked ? params.get('task') || '' : '';
+      showLocation(id, task ? 'task' : joined ? 'room' : id === linked || !params.has('project') ? paneFrom(params) : 'overview', task, false);
     })().catch(error => { if (active) setError(error.message); })
       .finally(() => { if (active) setFetching(false); });
     return () => { active = false; };
@@ -652,7 +658,8 @@ function Workspace() {
     <Workbar project={current} me={me} view={view} setView={pane => showLocation(projectId, pane)} open={open}/>
     <div className="work-column">
       <main className="work">
-        {current ? view === 'activity' ? <Activity project={current} selectTask={selectTask} /> :
+        {current ? view === 'room' ? <ProjectRoom key={me.id+projectId} project={current} me={me} runAction={action} open={open}/> :
+          view === 'activity' ? <Activity project={current} selectTask={selectTask} /> :
           view === 'task' && task ? <><div className="task-path"><button onClick={() => showLocation(projectId, 'overview')}><ArrowLeft size={14}/>{current.name}</button>
             <label>切换任务<ChevronDown size={13}/><select aria-label="切换任务" value={task.id} onChange={e => selectTask(e.target.value)}>{current.tasks.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label></div>
             <TaskView notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /></> :

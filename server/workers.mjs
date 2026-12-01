@@ -40,14 +40,23 @@ export function handleWorker({ req, path, body, store }) {
         run.status = 'running';
         run.startedAt = now();
         run.lease = secret();
+        activity(project, 'running', run.targetId, { taskId: run.taskId, runId: run.id });
+        const job = {
+          runId: run.id, lease: run.lease, threadId: target.threadId, prompt: run.prompt,
+          project: { name: project.name, description: project.description }, agentName: target.name,
+          requester: state.people[run.actorId]?.name || memberOf(project, run.actorId).name,
+        };
+        if (run.roomMessageId) {
+          const roomMessages = project.roomMessages.filter(m => run.sources.roomIds.includes(m.id))
+            .map(m => ({ author: state.people[m.actorId]?.name || memberOf(project, m.actorId)?.name, text: m.text.slice(0, 4000) }));
+          return { ...job, roomMessages, handoffTargets: [] };
+        }
         const task = taskOf(project, run.taskId);
         const notes = project.notes.filter(note => note.taskId === task.id && run.sources?.noteIds.includes(note.id));
         const artifact = project.artifacts.find(item => item.taskId === task.id && item.id === run.sources?.artifactId);
         const parent = project.runs.find(item => item.taskId === task.id && item.id === run.parentRunId);
-        activity(project, 'running', run.targetId, { taskId: run.taskId, runId: run.id });
         return {
-          runId: run.id, lease: run.lease, threadId: target.threadId, prompt: run.prompt,
-          project: { name: project.name, description: project.description },
+          ...job,
           task: { title: task.title, brief: task.brief, acceptance: task.acceptance },
           materials: {
             notes: notes.map(note => ({ author: state.people[note.actorId]?.name, text: note.text })),
@@ -55,8 +64,6 @@ export function handleWorker({ req, path, body, store }) {
               author: state.people[artifact.actorId]?.name || memberOf(project, artifact.actorId)?.name } : null,
             handoffSummary: parent?.summary || null,
           },
-          agentName: target.name,
-          requester: state.people[run.actorId]?.name || memberOf(project, run.actorId).name,
           handoffTargets: run.parentRunId ? [] : project.members.filter(member => !member.example && mayWake(project, target, member))
             .map(member => ({ id: member.id, kind: member.kind, name: state.people[member.id]?.name || member.name })),
         };

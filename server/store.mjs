@@ -56,7 +56,7 @@ export function makeProject(ownerId, name, description) {
   return {
     id: id(), ownerId, name, description, createdAt: now(),
     members: [{ id: ownerId, kind: 'human' }], grants: [], tasks: [], runs: [], notes: [],
-    artifacts: [], events: [], requests: [],
+    artifacts: [], events: [], requests: [], roomMessages: [],
   };
 }
 
@@ -101,12 +101,37 @@ export function wake(project, actorId, targetId, taskId, prompt, parentRunId = n
     artifactId: cited?.id || null,
     noteIds: project.notes.filter(note => note.taskId === taskId).slice(-6).map(note => note.id),
   };
-  const run = {
-    id: id(), sources, actorId, targetId, taskId, prompt, parentRunId, status: 'queued', createdAt: now(),
-  };
+  return { run: queueRun(project, { actorId, targetId, taskId, prompt, parentRunId, sources }) };
+}
+
+function queueRun(project, fields) {
+  const run = { id: id(), ...fields, status: 'queued', createdAt: now() };
   project.runs.push(run);
-  activity(project, 'wake', actorId, { targetId, taskId, runId: run.id });
-  return { run };
+  activity(project, 'wake', run.actorId, { targetId: run.targetId, taskId: run.taskId, runId: run.id });
+  return run;
+}
+
+export function postRoomMessage(project, actorId, body) {
+  const text = field(body.text, 4000, '群消息');
+  const clientId = field(body.clientId, 80, '消息标识');
+  const targetId = body.targetId == null ? null : field(body.targetId, 100, 'Agent');
+  const messages = project.roomMessages ??= [];
+  const existing = messages.find(m => m.actorId === actorId && m.clientId === clientId);
+  if (existing) {
+    requireThat(existing.text === text && existing.targetId === targetId, 409, '该消息标识已经使用');
+    return existing;
+  }
+  const message = { id: id(), actorId, text, at: now(), clientId, targetId };
+  if (targetId) {
+    const target = memberOf(project, targetId);
+    requireThat(target?.kind === 'agent' && !target.disabled && !target.example, 409, '请选择已接入本项目的 Agent');
+    requireThat(mayWake(project, memberOf(project, actorId), target), 403, '尚未获得唤醒这个 Agent 的授权');
+    const run = queueRun(project, { actorId, targetId, taskId: null, prompt: text, roomMessageId: message.id,
+      sources: { roomIds: messages.slice(-12).map(m => m.id) } });
+    message.runId = run.id;
+  }
+  messages.push(message);
+  return message;
 }
 
 export function runIsOverdue(run) {
@@ -132,6 +157,12 @@ export function finishRun(project, run, result) {
   run.finishedAt = now();
   run.error = result.error;
   run.summary = result.summary;
+  if (run.roomMessageId) {
+    if (!result.error) project.roomMessages.push({ id: id(), actorId: run.targetId, text: result.content || result.summary,
+      replyTo: run.roomMessageId, at: run.finishedAt });
+    activity(project, run.status, run.targetId, { runId: run.id });
+    return;
+  }
   if (result.content) {
     const artifact = {
       id: id(), taskId: run.taskId, runId: run.id, actorId: run.targetId,

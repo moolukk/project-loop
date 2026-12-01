@@ -45,6 +45,18 @@ try {
   await button(dialog(lead), '关闭').click();
   await writer.goto(invitation);
   await signIn(writer, '研究员');
+  await headed(writer, '群会话');
+  await writer.getByLabel('群消息', {exact:true}).fill('大家好，我来整理离线访谈。');
+  await button(writer,'发送').click();
+  await button(lead,'群会话').click();
+  await lead.getByRole('log').getByText('大家好，我来整理离线访谈。').waitFor();
+  await lead.getByLabel('群消息',{exact:true}).fill('收到，访谈材料可以放到任务里。');
+  await button(lead,'发送').click();
+  await writer.getByRole('log').getByText('收到，访谈材料可以放到任务里。').waitFor();
+  await writer.reload();
+  await headed(writer, '群会话');
+  await writer.getByRole('log').getByText('大家好，我来整理离线访谈。').waitFor();
+  await button(writer,'项目概览').click();
   await headed(writer, '通勤记事');
   await button(writer.locator('main'), '制定离线草稿验收标准').click();
   await button(writer, '接手任务').click();
@@ -76,6 +88,16 @@ try {
   await dialog(lead).getByLabel('允许 研究员 发起请求').check();
   await button(dialog(lead), '关闭').click();
 
+  await button(writer,'群会话').click();
+  await writer.getByLabel('群内唤醒 Agent').selectOption({label:'质检员'});
+  await writer.getByLabel('群消息',{exact:true}).fill('总结一下刚才群里说了什么');
+  await button(writer,'发送').click();
+  await writer.getByRole('log').getByText('等待回复',{exact:true}).waitFor();
+  const roomJob = await hub.worker(token,'claim');
+  assert.ok(roomJob.roomMessages.some(m=>m.author==='产品负责人' && m.text.includes('收到')));
+  await hub.worker(token,'finish',{runId:roomJob.runId,lease:roomJob.lease,summary:'访谈材料将放在任务里。'});
+  await button(lead,'群会话').click();
+  await lead.getByRole('log').getByText('访谈材料将放在任务里。',{exact:true}).waitFor();
   await writer.goto(taskUrl);
   await writer.getByLabel('选择请求对象').selectOption({ label: '唤醒 质检员' });
   await writer.getByLabel('引用交付物').selectOption({ index: 1 });

@@ -1,6 +1,6 @@
 import {
   activity, expireRuns, field, hash, id, makeProject, makeTask, mayWake, memberOf, now,
-  projectAccess, requireThat, runIsOverdue, secret, taskOf, wake,
+  postRoomMessage, projectAccess, requireThat, runIsOverdue, secret, taskOf, wake,
 } from './store.mjs';
 import { publicPerson } from './auth.mjs';
 
@@ -16,6 +16,7 @@ function bridgeFor(state, project, actorId, bridgeId) {
 function publicProject(state, project, actorId) {
   return {
     ...project,
+    roomMessages: project.roomMessages || [],
     members: project.members.map(member => {
       if (member.kind === 'human') return { ...publicPerson(state.people[member.id]), kind: 'human' };
       const { threadId, bridgeId, ...visible } = member;
@@ -75,6 +76,7 @@ export function handleProjects({ req, route, body, store, person }) {
   requireThat(req.method === 'POST', 404, '找不到这个入口');
   return store.write(state => {
     const project = projectAccess(state, projectId, actorId);
+    if (action === 'room' && !itemId) return postRoomMessage(project, actorId, body);
     if (action === 'invite') {
       requireThat(actorId === project.ownerId, 403, '只有项目创建者可以生成邀请');
       for (const [key, invite] of Object.entries(state.invites)) if (invite.expires <= Date.now()) delete state.invites[key];

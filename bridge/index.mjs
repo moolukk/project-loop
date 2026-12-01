@@ -7,6 +7,11 @@ const { values } = parseArgs({
 });
 
 function briefFor(job) {
+  if (job.roomMessages) return [
+    'Reply directly to the requester as the named agent in this shared project group conversation. Use the language of the conversation.',
+    'Put the reply in summary, leave title and content empty, and return null for handoff. Only share information intended for all members.',
+    JSON.stringify({ project: job.project, agent: job.agentName, recentMessages: job.roomMessages, sender: job.requester, message: job.prompt }),
+  ].join('\n');
   return [
     'You are responding as a member of a shared Project Loop task.',
     'Only share information intended for all members of this project. Keep unrelated prior conversation private.',
