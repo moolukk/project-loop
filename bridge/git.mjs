@@ -1,11 +1,10 @@
 import { spawn } from 'node:child_process';
 import { basename } from 'node:path';
-import { devNull } from 'node:os';
 
 const gitOptions = ['--no-pager', '--no-optional-locks', '-c', 'core.fsmonitor=false',
-  '-c', 'core.untrackedCache=false', '-c', 'core.hooksPath=' + devNull, '-c', 'core.quotePath=false'];
+  '-c', 'core.untrackedCache=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.quotePath=false'];
 const safeEnv = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LC_ALL: 'C',
-  GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull, GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1' };
+  GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1' };
 
 function git(cwd, args, limit = 16000) {
   return new Promise((resolve, reject) => {

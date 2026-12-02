@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { devNull, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -14,8 +14,8 @@ const repository = fileURLToPath(new URL('../', import.meta.url));
 const screenshot = join(repository, 'docs/images/workbench.png');
 const put = (name, contents) => writeFileSync(join(workspace, name), contents);
 function git(...args) {
-  execFileSync('git', ['-c', 'core.hooksPath=' + devNull, ...args], {
-    cwd: workspace, env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull }, stdio: 'pipe',
+  execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+    cwd: workspace, env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }, stdio: 'pipe',
   });
 }
 
