@@ -11,14 +11,14 @@
 
 - [T3 Code 的 Codex Adapter](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts) 将平台编排与 Codex App Server 隔离。Project Loop 同样通过结构化协议管理会话和轮次，并把本地运行与共享项目分开。
 - 暂把提到的 Orch 识别为 [proboscis/orch](https://github.com/proboscis/orch)。其 Issue、Run、Event 模型支持同一任务的多次执行及追踪。Project Loop 用任务、运行记录、活动和交付物表达类似关系，并增加人的参与及验收。
-- [Codex App Server](https://learn.chatgpt.com/docs/app-server) 提供列举、创建、恢复会话及启动轮次的 JSON-RPC 接口。第一版只通过正式协议连接 Codex。
+- [Codex App Server](https://learn.chatgpt.com/docs/app-server) 提供列举、创建、恢复会话及启动轮次的 JSON-RPC 接口。Codex 连接器使用该协议。Antigravity 连接器使用 [ACP](https://antigravity.google/docs/ide/extensions/acp/) 恢复已有桌面会话。
 - [GitHub OAuth](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) 提供网页身份。单机 Demo 也可使用已登录的 GitHub CLI 获取本人身份，网页接入独立设备时使用 OAuth。
 
 ## 待决问题
 
 | 问题 | 第一版选择 | 下一次评估依据 |
 | --- | --- | --- |
-| 一个 Agent 表示谁 | 一个项目成员身份绑定一个本地 Codex 会话，会话由其所有者接入 | 哪些身份需要跨项目保留，哪些应该随任务变化 |
+| 一个 Agent 表示谁 | 一个 Agent 成员绑定一条本地 Codex 或 Antigravity 会话，会话由其所有者接入 | 哪些身份需要跨项目保留，哪些应该随任务变化 |
 | 会话接入的隐私边界 | 仅本人列举选定目录的会话，分享该次明确请求的产物。默认只读执行 | 稳定的结果回写后，再验证显式文件授权与独立 worktree |
 | 人如何被唤醒 | 在项目里收到关注请求并可确认，授权由本人控制 | 有持续协作习惯后再验证外部提醒和勿扰 |
 | 谁能继续交接 | Agent 可在单次结果中请求一位获授权成员，自动接力限制一跳 | 实际任务哪里值得接力，哪里应由人确认 |
