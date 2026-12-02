@@ -36,13 +36,23 @@ attach() {
 attach "$alice" 1 2 left
 attach "$bob" 2 1 right
 sudo -n ip netns exec "$router" sysctl -qw net.ipv4.ip_forward=1
-device "$alice" npm run discovery -- --host 10.71.1.2 >"$tmp/discovery.log" 2>&1 &
+diagnostics="--require=$PWD/test/routed-diagnostics.cjs"
+device "$alice" env NODE_OPTIONS="$diagnostics" npm run discovery -- --host 10.71.1.2 >"$tmp/discovery.log" 2>&1 &
 
 wait_for() {
   local label=$1 until=$((SECONDS + 55))
   shift
   until "$@"; do
-    if (( SECONDS >= until )); then echo "Timeout waiting for $label" >&2; return 1; fi
+    if (( SECONDS >= until )); then
+      echo "Timeout waiting for $label" >&2
+      for ns in "$alice" "$bob"; do
+        sudo -n ip -n "$ns" route show
+        sudo -n ip netns exec "$ns" ss -H -lun
+        grep '^loop-net ' "$tmp/$ns.log" 2>/dev/null | tail -3 || true
+      done
+      grep '^loop-net ' "$tmp/discovery.log" | tail -3 || true
+      return 1
+    fi
     sleep 0.5
   done
 }
@@ -57,7 +67,7 @@ api() {
 }
 ready() { api "$1" /api/me | jq -e '.peerCapable == true' >/dev/null; }
 for ns in "$alice" "$bob"; do
-  device "$ns" env LOOP_DEMO=1 LOOP_HOST=127.0.0.1 LOOP_ORIGIN="$origin" PORT=4738 \
+  device "$ns" env NODE_OPTIONS="$diagnostics" LOOP_DEMO=1 LOOP_HOST=127.0.0.1 LOOP_ORIGIN="$origin" PORT=4738 \
     LOOP_PEER_BOOTSTRAP=10.71.1.2:49751 LOOP_STORE="$tmp/$ns.json" npm start >"$tmp/$ns.log" 2>&1 &
   wait_for "workbench startup" ready "$ns"
   device "$ns" ss -H -lnt 'sport = :4738' | awk '$4 == "127.0.0.1:4738" { found++ } END { exit !(NR == 1 && found == 1) }'
