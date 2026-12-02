@@ -63,6 +63,10 @@ function ServerEditor({base, server, agents, onDone, onPair}) {
       <label>{t('Display name', '服务名称')}<input required autoFocus maxLength={60} value={name} onChange={e => setName(e.target.value)}/></label>
       <label>{t('Local server URL', '本机服务地址')}<input type="url" required readOnly={!!server} placeholder="http://127.0.0.1:3000/mcp" value={endpoint}
         onChange={e => {setEndpoint(e.target.value); setCatalog(null); setTools([]); setError('');}}/></label>
+      {!server && <details className="tools-stdio"><summary>{t('Connect a command-based MCP (stdio)', '接入通过命令启动的 MCP（stdio）')}</summary>
+        <p>{t('From the Project Loop directory, put your MCP startup command after the double dash. Paste the printed URL above.', '在 Project Loop 目录运行，把双横线后面的示例换成你的 MCP 启动命令，再将终端输出的地址粘贴到上方。')}</p>
+        <code>node scripts/share-mcp.mjs --name my-tools -- node /path/to/server.mjs</code>
+      </details>}
       <div className="tools-line"><button type="button" className="button" disabled={!endpoint.trim()} onClick={discover}>
         {busy === 'discover' ? t('Reading tools…', '读取中…') : t('Read tool list', '读取工具列表')}</button>
         <small>{t('Streamable HTTP on this device', '本机 Streamable HTTP 服务')}</small></div>

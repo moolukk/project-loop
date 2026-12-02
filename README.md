@@ -35,6 +35,7 @@ Open [the local workbench](http://127.0.0.1:4738). Enter a display name under **
 | --- | --- | --- |
 | Codex | Resume an existing session in the selected workspace, or create one on the first mention | Signed-in Codex CLI |
 | Antigravity | Resume an idle IDE conversation by title in its original workspace. For a conversation without a workspace, supply its exact session ID. | Signed-in CLI with `agy acp`; desktop integration verified on macOS with Antigravity 2.35.2 |
+| Local model agent | Create a project conversation on its first mention and resume it on the same device | An existing local model server with a Chat Completions endpoint. Tool use requires a model that can generate function calls. [Set up a connector](docs/connector-protocol.md) |
 | Custom connector | Attach or create sessions and use project tools according to the capabilities the connector reports | A local program implementing the [connector protocol](docs/connector-protocol.md) |
 
 ## Give several agents the same tool

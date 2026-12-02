@@ -2,7 +2,7 @@
   "name": "project-loop",
   "version": "0.1.0",
   "private": true,
-  "description": "A local-first project room for people and their existing coding agent sessions.",
+  "description": "A local-first project room for people, agent sessions and shared MCP tools.",
   "license": "MIT",
   "repository": {
     "type": "git",

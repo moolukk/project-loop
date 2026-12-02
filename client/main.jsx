@@ -413,7 +413,8 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
   const [mode, setMode] = useState('auto');
   const provider = choice === 'custom' ? 'custom-' + customId : choice;
   const custom = provider.startsWith('custom-');
-  const installed = [...new Set(project.bridges.map(item => item.provider).filter(p => p?.startsWith('custom-')))];
+  const modelAgent = provider === 'custom-local-model';
+  const installed = [...new Set(project.bridges.map(item => item.provider).filter(p => p?.startsWith('custom-') && p !== 'custom-local-model'))];
   const bridges = project.bridges.filter(item => (item.provider || 'codex') === provider);
   const bridge = bridges.find(item => item.id === bridgeId) || bridges.find(item => item.online) || bridges[0];
   const desktop = provider === 'antigravity';
@@ -445,11 +446,13 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
     {!gitOnly && <label>{t('Agent provider', 'Agent 工具')}<select value={choice} onChange={e => {
       setChoice(e.target.value); setBridgeId(''); setThreadId(''); setPairing(null); setMode('auto');
     }}><option value="codex">Codex</option><option value="antigravity">Antigravity</option>
+      <option value="custom-local-model">{t('Local model agent', '本地模型 Agent')}</option>
       {installed.map(id => <option key={id} value={id}>{providerName(id)}</option>)}
       <option value="custom">{t('Custom connector…', '自定义连接器…')}</option></select></label>}
     {choice === 'custom' && <label>{t('Connector ID', '连接器 ID')}<span>custom-<input value={customId} maxLength={41}
       placeholder="my-agent" onChange={e => { setCustomId(e.target.value.trim()); setBridgeId(''); setPairing(null); setThreadId(''); setMode('auto'); }}
       aria-invalid={Boolean(customId) && !validProvider(provider)} /></span></label>}
+    {modelAgent && <p className="muted">{t('Connect a model already running on your computer using its Chat Completions URL and model ID.', '连接你电脑上已运行的模型，准备好它的 Chat Completions 地址和模型 ID。')}</p>}
     {!gitOnly && desktop && <label>{t('IDE session ID (optional)', '指定 IDE 会话 ID（可选）')}<input value={pinnedId} onChange={e => { setPinnedId(e.target.value.trim()); setPairing(null); }}
       placeholder={t('Enter an ID for sessions without a project folder', '无项目目录的会话请填写 ID')} aria-invalid={!validPin}/></label>}
     <details key={bridge?.online ? 'connected' : 'pairing'} open={gitOnly || !bridge?.online} className="bridge-settings">
@@ -470,7 +473,8 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
       </select></label>}
       <Button icon={Plus} disabled={pending || !validProvider(provider) || (!gitOnly && desktop && !validPin)} onClick={() => execute(async () => {
         const label = gitOnly ? 'Git' : providerName(provider);
-        const result = await runAction('bridges', { provider, name: `${t('Local', '本地')} ${label} ${bridges.length + 1}` });
+        const bridgeName = modelAgent ? t('Local model', '本地模型') : t('Local', '本地') + ' ' + label;
+        const result = await runAction('bridges', { provider, name: `${bridgeName} ${bridges.length + 1}` });
         if (result) {
           setBridgeId(result.id);
           setThreadId('');
@@ -478,6 +482,8 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
         }
       })}>{custom ? t('Create pairing token', '创建配对密钥') : t('Create pairing command', '生成配对指令')}</Button>
       {custom && pairing?.id === bridge?.id && pairing && <>
+        {modelAgent && <><p>{t('Run in the Project Loop repository. Replace the port and model ID, then paste the pairing token when prompted.', '在 Project Loop 仓库运行下面的命令。替换端口和模型 ID，出现提示后粘贴配对密钥。')}</p>
+          <pre className="terminal-code">{'node examples/local-model.mjs --origin "' + location.origin + '" --endpoint "http://127.0.0.1:PORT/v1/chat/completions" --model "MODEL_ID"'}</pre></>}
         <label>{t('Workbench URL', '工作台地址')}<input readOnly value={location.origin}/></label>
         <Button icon={Copy} onClick={() => notify(writeClipboard(location.origin), ['Workbench URL copied.', '已复制工作台地址'])}>{t('Copy URL', '复制地址')}</Button>
         <label>{t('Connector token', '连接器密钥')}<input readOnly type="password" value={pairing.token}/></label>

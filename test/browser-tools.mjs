@@ -26,8 +26,17 @@ try {
   const button = name => page.getByRole('button', {name, exact: true});
   await page.goto(hub.origin);
   await button('Workbench').click();
+  await button('Connect agent').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Agent provider').selectOption('custom-local-model');
+  await dialog.getByRole('button', {name:'Create pairing token'}).click();
+  await dialog.getByText('node examples/local-model.mjs', {exact:false}).waitFor();
+  assert.equal(await dialog.getByLabel('Connector token').getAttribute('type'), 'password');
+  await page.keyboard.press('Escape');
   await button('Tools').click();
   await button('Add server').click();
+  await page.getByText('Connect a command-based MCP (stdio)').click();
+  await page.getByText('node scripts/share-mcp.mjs', {exact:false}).waitFor();
   await page.getByLabel('Display name').fill('Tournament board');
   await page.getByLabel('Local server URL').fill(endpoint);
   await button('Read tool list').click();

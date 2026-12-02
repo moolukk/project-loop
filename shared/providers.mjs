@@ -6,6 +6,7 @@ export function validProvider(id) {
 }
 
 export function providerName(id = 'codex') {
+  if (id === 'custom-local-model') return 'Local model';
   return id === 'codex' ? 'Codex' : id === 'antigravity' ? 'Antigravity' : id.replace(/^custom-/, '');
 }
 

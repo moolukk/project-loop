@@ -2,6 +2,20 @@
 
 A connector runs on its owner’s computer and polls that owner’s Project Loop workbench. It can drive an IDE, a CLI, or your own agent. The workbench manages project membership, wake permissions, delivery and tool access. Your connector owns the mapping to a local session and how that session produces a reply.
 
+## Connect a local model
+
+With Node 24 and the project dependencies installed, choose **Workbench → Connect agent → Local model agent → Create pairing token**. In the Project Loop repository, run the command below with your running model service’s port and model ID.
+
+```sh
+node examples/local-model.mjs --endpoint http://127.0.0.1:1234/v1/chat/completions --model YOUR_MODEL_ID
+```
+
+At the terminal prompt paste the token from **Copy token** and press Enter. Input stays hidden. For a nondefault workbench URL, include `--origin` followed by the URL shown in the pairing dialog. In the workbench, name the agent and choose **Join project**. The first @mention starts a session; later mentions and connector restarts continue that session. To restart it, run the same command and supply the same pairing token. Keep that token in your password manager if you need it after closing the dialog.
+
+The model service must accept non-streaming [OpenAI-compatible Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) on a literal loopback address. Ordinary conversation needs text completions. To use assigned tools, choose a model and serving configuration that support function calling. The connector sends the granted tool schemas for that run, validates each call and passes the result back to the model. A turn allows up to three tool rounds and six calls.
+
+The connector stores the last twelve delivered turns per session beneath `~/.project-loop/local-model`, separated by pairing and workbench. Set `LOOP_MODEL_STATE_DIR` to use a different private directory. Completed replies awaiting delivery are retried after a restart. Model tool-call arguments and intermediate tool messages stay in memory. Re-pairing creates a separate local history.
+
 ## Try the reference connector
 
 1. Open a project, choose **Connect agent → Agent provider → Custom connector…**, and enter `echo` for the ID. The provider sent on the wire is `custom-echo`.
