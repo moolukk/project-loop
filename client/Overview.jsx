@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, Check, Circle, CircleDashed, CircleDot, Clock3, FileText, GitPullRequest, ListChecks, MessageSquare, Plus, ScrollText, Search } from 'lucide-react';
+import { ArrowUpRight, Check, Circle, CircleDashed, CircleDot, Clock3, FileText, GitPullRequest, ListChecks, MessageSquare, Plug, Plus, ScrollText, Search } from 'lucide-react';
 import { useLocale } from './i18n.jsx';
 import { ChangesPanel } from './ChangesPanel.jsx';
 import { RunInspector } from './RunInspector.jsx';
+import { ProjectTools } from './ProjectTools.jsx';
 import './project-work.css';
 
 const phases = { 已验收: 'Accepted', 执行中: 'Running', 等待执行: 'Queued', 待验收: 'In review', 进行中: 'In progress', 待接手: 'Unassigned' };
@@ -61,11 +62,11 @@ function TaskQueue({ project, me, open, selectTask, who }) {
   </>;
 }
 
-export function Overview({project, me, open, selectTask, who, enterRoom}) {
+export function Overview({project, me, open, selectTask, who, enterRoom, local}) {
   const { t } = useLocale();
   const storageKey = 'loop-workbench-pane/' + project.id;
   const [panel, setPanel] = useState(() => {
-    try { const last = sessionStorage.getItem(storageKey); return ['runs','changes'].includes(last) ? last : 'tasks'; }
+    try { const last = sessionStorage.getItem(storageKey); return ['runs','changes',local && 'tools'].includes(last) ? last : 'tasks'; }
     catch { return 'tasks'; }
   });
   function switchPanel(next) {
@@ -76,6 +77,7 @@ export function Overview({project, me, open, selectTask, who, enterRoom}) {
     ['tasks', ListChecks, t('Tasks','任务'), project.tasks.length],
     ['runs', ScrollText, t('Runs','运行记录'), project.runs.length],
     ['changes', GitPullRequest, t('Changes','Git 变更'), null],
+    ...(local ? [['tools', Plug, t('Tools', '工具'), null]] : []),
   ];
   return <section className="engineering-desk">
     <header className="desk-title"><h2>{t('Local workbench','本机工作台')}</h2><button className="desk-room" onClick={() => enterRoom()}><MessageSquare size={15}/>{t('Open room','进入群会话')}<ArrowUpRight size={13}/></button></header>
@@ -83,6 +85,7 @@ export function Overview({project, me, open, selectTask, who, enterRoom}) {
       <button key={id} aria-pressed={id === panel} onClick={() => switchPanel(id)}><Icon size={15}/>{label}{count !== null && <small aria-hidden="true">{count}</small>}</button>)}</nav>
     {panel === 'tasks' ? <TaskQueue {...{project, me, open, selectTask, who}}/> : panel === 'runs' ?
       <RunInspector {...{project, who, open, selectTask, enterRoom}}/> :
+      panel === 'tools' ? <ProjectTools project={project} ownerId={me.id} onPair={() => open({type:'agent'})}/> :
       <ChangesPanel key={project.id} project={project} onPair={() => open({type:'agent',gitOnly:true})}/>}
   </section>;
 }

@@ -5,11 +5,10 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { managedMcpServer } from './managed-mcp.mjs';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const policy = { toolPermission: 'strict', allowNonWorkspaceAccess: false, permissions: {
-  deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'mcp(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)'],
-} };
+const deniedActions = ['read_file(*)', 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)'];
 
 function workspaces(value) {
   if (!value) return [];
@@ -55,9 +54,15 @@ function claimSession(id) {
 }
 
 class DesktopSession {
-  constructor(workspace) {
+  constructor(workspace, server) {
     const env = { ...process.env };
-    for (const key of Object.keys(env)) if (/^(LOOP_|GH_TOKEN$|GITHUB_)/.test(key)) delete env[key];
+    for (const key of Object.keys(env)) if (/^(LOOP_|PL_MCP_|GH_TOKEN$|GITHUB_)/.test(key)) delete env[key];
+    const tools = server?.tools ?? [];
+    this.allowedTools = new Set(tools.map(tool => 'mcp_' + server.name + '_' + tool));
+    this.toolCalls = new Map();
+    const permissions = tools.length ? { deny: deniedActions, allow: tools.map(tool => 'mcp(' + server.name + '/' + tool + ')') }
+      : { deny: [...deniedActions, 'mcp(*)'] };
+    const policy = { toolPermission: 'strict', allowNonWorkspaceAccess: false, permissions };
     this.pending = new Map();
     this.sequence = 0;
     this.text = '';
@@ -73,13 +78,25 @@ class DesktopSession {
   send(message) { if (!this.closed) this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n'); }
   receive(message) {
     if (message.method && message.id != null) {
-      if (message.method === 'session/request_permission') this.send({ id: message.id, result: { outcome: { outcome: 'cancelled' } } });
+      if (message.method === 'session/request_permission') {
+        const { sessionId, toolCall, options } = message.params ?? {};
+        const approved = this.turnId && sessionId === this.turnId && this.allowedTools.has(toolCall?.name)
+          && this.toolCalls.get(toolCall.toolCallId) === toolCall.name
+          && options?.find(option => option.kind === 'allow_once' && typeof option.optionId === 'string');
+        this.send({ id: message.id, result: { outcome: approved
+          ? { outcome: 'selected', optionId: approved.optionId } : { outcome: 'cancelled' } } });
+      }
       else this.send({ id: message.id, error: { code: -32601, message: 'Unsupported client operation' } });
       return;
     }
     if (message.method === 'session/update' && this.turnId && message.params?.sessionId === this.turnId) {
       const update = message.params.update;
-      if (update.sessionUpdate === 'tool_call') { this.close(Error('群会话仅支持文字回复')); return; }
+      if (update.sessionUpdate === 'tool_call') {
+        if (!this.allowedTools.has(update.name) || !update.toolCallId || this.toolCalls.has(update.toolCallId)) {
+          this.close(Error('Antigravity 请求了此轮未授权的工具')); return;
+        }
+        this.toolCalls.set(update.toolCallId, update.name);
+      }
       if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
         this.text += update.content.text;
         if (this.text.length > 64000) this.close(Error('Antigravity 回复过长'));
@@ -113,8 +130,8 @@ class DesktopSession {
 }
 
 export class AntigravityRuntime {
-  static async connect(workspace, pinnedId) {
-    const runtime = new AntigravityRuntime(workspace, pinnedId);
+  static async connect(workspace, pinnedId, grant) {
+    const runtime = new AntigravityRuntime(workspace, pinnedId, grant);
     const probe = spawnSync('agy', ['acp', '--help'], { encoding: 'utf8', timeout: 8000, stdio: ['ignore','pipe','pipe'] });
     if (probe.error || probe.status !== 0) throw Error('无法启动 agy acp，请检查本机 Antigravity CLI');
     const help = probe.stdout + probe.stderr;
@@ -122,9 +139,10 @@ export class AntigravityRuntime {
     runtime.list();
     return runtime;
   }
-  constructor(workspace, pinnedId) {
+  constructor(workspace, pinnedId, grant) {
     this.workspace = realpathSync(workspace);
     this.pinnedId = pinnedId;
+    this.server = grant ? managedMcpServer(grant) : null;
     this.database = join(homedir(), '.gemini', 'antigravity', 'conversation_summaries.db');
   }
   list() { return ideSessions(this.database, this.workspace, this.pinnedId); }
@@ -136,17 +154,22 @@ export class AntigravityRuntime {
     const lock = claimSession(id);
     try {
       await this.open(id);
-      const session = this.session = new DesktopSession(this.workspace);
+      const server = this.server;
+      const session = this.session = new DesktopSession(this.workspace, server);
       const hello = await session.request('initialize', { protocolVersion: 1, clientCapabilities: {},
         clientInfo: { name: 'project-loop', version: '1' } });
       if (!hello.agentCapabilities?.sessionCapabilities?.resume) throw Error('当前 Antigravity 不支持原会话续聊');
-      const resumed = await session.request('session/resume', { cwd: this.workspace, sessionId: id, mcpServers: [] });
+      const mcpServers = server ? [{ name: server.name, command: server.command, args: server.args,
+        env: Object.entries(server.env).map(([name, value]) => ({ name, value })) }] : [];
+      const resumed = await session.request('session/resume', { cwd: this.workspace, sessionId: id, mcpServers });
       if (resumed.sessionId !== id) throw Error('Antigravity 没有恢复所选会话');
       session.turnId = id;
       const instruction = room ? 'Answer the group message in plain text, directly in the language of the requester.' :
         'Return a JSON object with string fields summary, content, title and optional handoff {targetId,prompt}.';
+      const scope = server ? 'You may use the project_loop MCP tools assigned to this turn when relevant. Use no other tools.' :
+        'Answer from conversation context only. Do not use tools.';
       const done = await session.request('session/prompt', { sessionId: id, prompt: [{ type: 'text',
-        text: prompt + '\n' + instruction + ' Answer from conversation context only. Do not use tools.' }] }, 230000);
+        text: prompt + '\n' + instruction + ' ' + scope }] }, 230000);
       if (done.stopReason !== 'end_turn' || !session.text.trim()) throw Error('Antigravity 未返回完整答复');
       session.turnId = null;
       if (room) return { summary: session.text.trim().slice(0,3000), content: '', title: '', handoff: null };

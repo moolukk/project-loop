@@ -1,3 +1,5 @@
+import { bindingsFor } from './tool-gateway.mjs';
+import { sessionCapabilities } from '../shared/providers.mjs';
 import {
   activity, expireRuns, field, finishRun, hash, mayWake, memberOf, now, requireThat, runIsOverdue, secret, taskOf,
 } from './store.mjs';
@@ -23,6 +25,14 @@ export function handleWorker({ req, path, body, store }) {
     if (path === '/worker/heartbeat') {
       if (body.candidates !== undefined) {
         requireThat(Array.isArray(body.candidates) && body.candidates.length <= 60, 400, '会话列表无效');
+        const declared = body.capabilities ?? {};
+        requireThat(declared && typeof declared === 'object' && !Array.isArray(declared) &&
+          ['createSession', 'attachExisting', 'managedMcp'].every(k => declared[k] === undefined || typeof declared[k] === 'boolean'), 400, '连接器能力声明无效');
+        const provider = bridge.provider ?? 'codex';
+        const caps = sessionCapabilities(provider, declared);
+        requireThat(caps.attachExisting || !body.candidates.length, 400, '此连接器不支持所选会话来源');
+        bridge.capabilities = caps;
+        bridge.managedMcp = declared.managedMcp ?? (!provider.startsWith('custom-') && body.managedMcp === true);
         bridge.candidates = body.candidates.map(candidate => ({
           id: field(candidate?.id, 100, '会话 ID'),
           title: field(candidate?.title, 120, '会话名称', true),
@@ -45,11 +55,18 @@ export function handleWorker({ req, path, body, store }) {
           activity(project, 'cancelled', run.actorId, { taskId: run.taskId, runId: run.id });
           continue;
         }
+        const bindings = bindingsFor(state, project, target);
+        if (bindings.length && (!bridge.managedMcp || bindings.length > 128)) {
+          finishRun(project, run, {error: bridge.managedMcp ? 'This agent has more than 128 assigned tools.' : 'Reconnect this agent with managed tool support.'});
+          continue;
+        }
+        if (bindings.length) run.toolScope = Object.fromEntries(bindings.map(({alias,version}) => [alias,version]));
         run.status = 'running';
         run.startedAt = now();
         run.lease = secret();
         activity(project, 'running', run.targetId, { taskId: run.taskId, runId: run.id });
         const job = {
+          ...(bindings.length ? {managedTools: bindings.map(b => b.alias)} : {}),
           runId: run.id, lease: run.lease, threadId: target.threadId, prompt: run.prompt,
           project: { name: project.name, description: project.description }, agentName: target.name,
           requester: state.people[run.actorId]?.name || memberOf(project, run.actorId).name,

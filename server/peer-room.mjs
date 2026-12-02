@@ -1,4 +1,5 @@
 import { hash, makeProject, mayWake, memberOf, projectAccess, queueRoomRun, requireThat, secret, field } from './store.mjs';
+import { validProvider } from '../shared/providers.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const deviceKey = /^[A-Za-z0-9_-]{43}$/;
@@ -63,7 +64,9 @@ export function importRoster(project, device, remote, data) {
     const entry = { id: wireId(remote, row.id), peer: remote, kind: row.kind, name: field(row.name, 160, '成员名称') };
     if (row.kind === 'agent') {
       requireThat(uuid.test(row.ownerId), 400, 'Agent 所有者无效');
-      Object.assign(entry, { provider: row.provider === 'antigravity' ? 'antigravity' : 'codex', ownerId: wireId(remote, row.ownerId), disabled: !!row.disabled, attached: !!row.attached, online: !!row.online });
+      const provider = row.provider ?? 'codex';
+      requireThat(validProvider(provider), 400, '未知的 Agent 工具');
+      Object.assign(entry, { provider, ownerId: wireId(remote, row.ownerId), disabled: !!row.disabled, attached: !!row.attached, online: !!row.online });
     }
     members.set(row.id, entry);
   }

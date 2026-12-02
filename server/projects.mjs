@@ -3,6 +3,7 @@ import {
   postRoomMessage, projectAccess, requireThat, runIsOverdue, secret, taskOf, wake,
 } from './store.mjs';
 import { publicPerson } from './auth.mjs';
+import { sessionCapabilities, validProvider } from '../shared/providers.mjs';
 
 export const ONLINE_MS = 20_000;
 export const isOnline = bridge => Boolean(bridge && !bridge.revokedAt && Date.now() - Date.parse(bridge.lastSeen) < ONLINE_MS);
@@ -30,9 +31,12 @@ function publicProject(state, project, actorId, peerStatus, gitOnline, localRequ
         online: isOnline(state.bridges[bridgeId]),
       };
     }),
-    runs: project.runs.map(({ lease, ...run }) => run),
+    runs: project.runs.map(({ lease, toolScope, ...run }) => run),
     bridges: Object.values(state.bridges).filter(bridge => bridge.projectId === project.id && bridge.ownerId === actorId && !bridge.revokedAt)
-      .map(({ id, name, provider = 'codex', candidates, lastSeen }) => ({ id, name, provider, candidates, lastSeen, online: isOnline({ lastSeen }), gitOnline: gitOnline(id) })),
+      .map(({ id, name, provider = 'codex', candidates, lastSeen, managedMcp, capabilities }) => ({
+        id, name, provider, candidates, lastSeen, managedMcp: managedMcp === true,
+        capabilities: sessionCapabilities(provider, capabilities), online: isOnline({ lastSeen }), gitOnline: gitOnline(id),
+      })),
   };
 }
 
@@ -198,7 +202,7 @@ export function handleProjects({ req, route, body, store, person, localRequest =
     if (action === 'bridges' && !itemId) {
       const name = field(body.name, 50, '连接器名称');
       const provider = body.provider ?? 'codex';
-      requireThat(['codex','antigravity'].includes(provider), 400, '未知的 Agent 工具');
+      requireThat(validProvider(provider), 400, '未知的 Agent 工具');
       const token = secret();
       const bridge = {
         id: id(), projectId, ownerId: actorId, name, provider, keyHash: hash(token),
@@ -229,7 +233,8 @@ export function handleProjects({ req, route, body, store, person, localRequest =
       requireThat(isOnline(bridge), 409, '请先启动本地连接器');
       const threadId = body.threadId == null ? null : field(body.threadId, 100, '会话 ID');
       const provider = bridge.provider ?? 'codex';
-      requireThat(provider !== 'antigravity' || threadId, 400, '请选择已有的 Antigravity 桌面会话');
+      const caps = sessionCapabilities(provider, bridge.capabilities);
+      requireThat(threadId ? caps.attachExisting : caps.createSession, 400, '此连接器不支持所选会话来源');
       if (threadId) {
         requireThat(bridge.candidates.some(candidate => candidate.id === threadId), 400, '该会话不在连接器提供的本地范围内');
         requireThat(!project.members.some(member => member.ownerId === actorId && (member.provider ?? 'codex') === provider && member.threadId === threadId &&

@@ -51,6 +51,8 @@ const serverMessages = new Map([
   ['请选择已接入本项目的 Agent', 'Select an agent connected to this project.'],
   ['这是示例 Agent，请连接本机的会话', 'This is a sample agent. Connect a local session to send a request.'],
   ['未知的 Agent 工具', 'Unknown agent provider.'],
+  ['此连接器不支持所选会话来源', 'The connector does not support this session source.'],
+  ['连接器能力声明无效', 'Invalid connector capability declaration.'],
   ['请先启动本地连接器', 'Start the bridge on your device first.'],
   ['找不到这个连接器', 'Bridge not found.'],
   ['连接器已断开', 'The bridge disconnected.'],

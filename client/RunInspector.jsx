@@ -45,6 +45,8 @@ export function RunInspector({project, who, open, selectTask, enterRoom}) {
             {run.finishedAt && <><dt>{t('Finished','结束时间')}</dt><dd><time dateTime={run.finishedAt}>{time(run.finishedAt)}</time></dd></>}
           </dl>
           <h4>{t('Request','请求内容')}</h4><p>{run.prompt}</p>
+          {run.toolCalls?.length > 0 && <><h4>{t('Tool calls','工具调用')}</h4><ul>{run.toolCalls.map((call, index) =>
+            <li key={index}><code>{call.name}</code> · {call.status === 'ok' ? t('Returned','已返回') : t('Failed','失败')} · <time dateTime={call.at}>{time(call.at)}</time></li>)}</ul></>}
           {reference && <button className="desk-inline" onClick={() => open({type:'artifact',artifact:reference})}><FileText size={14}/>{t('Reference','引用材料')} · {reference.title}</button>}
           {(reply || run.summary) && <><h4>{t('Result','执行结果')}</h4><p>{reply?.text || run.summary}</p></>}
           {run.error && <><h4>{t('Error','错误')}</h4><p className="run-error">{localizeError(run.error,locale)}</p></>}

@@ -6,6 +6,7 @@ import {
   MessageSquare, Plus, Radio, Terminal, User, UserPlus, Users, X, Zap,
 } from 'lucide-react';
 import { localizeError } from './i18n-errors.js';
+import { providerName, sessionCapabilities, validProvider } from '../shared/providers.mjs';
 import { api, writeClipboard } from './api.js';
 import { LocaleProvider, LanguageSwitch, formatTime, useLocale } from './i18n.jsx';
 import { Overview, phaseText, taskPhase } from './Overview.jsx';
@@ -323,7 +324,7 @@ function People({ project, me, open, selectTask, runAction }) {
     </div>
     <div className="member-group"><h3>{t('Agents', 'Agent')} <span>{agents.length}</span></h3>
       {agents.map(item => <button key={item.id} className="member-row" onClick={() => open({ type: 'member', memberId: item.id })}>
-        <Avatar participant={item} /><span><strong>{item.name}</strong><span>{item.disabled ? t('Disconnected', '已断开') : item.example ? t('Sample session', '示例会话') : item.attached ? (item.provider === 'antigravity' ? t('Antigravity desktop session', 'Antigravity 桌面会话') : t('Codex session', 'Codex 会话')) : t('New session on first request', '首次唤醒时新建会话')}</span></span>
+        <Avatar participant={item} /><span><strong>{item.name}</strong><span>{item.disabled ? t('Disconnected', '已断开') : item.example ? t('Sample session', '示例会话') : item.attached ? t(providerName(item.provider) + ' session', providerName(item.provider) + ' 会话') : t('New session on first request', '首次唤醒时新建会话')}</span></span>
         <i className={`dot ${item.online ? 'green' : ''}`} title={item.example ? t('Sample run', '示例运行记录') : item.online ? t('Bridge online', '连接器在线') : t('Bridge offline', '连接器离线')} /></button>)}
       <Button variant="dashed" icon={Plus} onClick={() => open({ type: 'agent' })}>{t('Connect an agent', '接入 Agent')}</Button>
     </div>
@@ -400,7 +401,8 @@ function InviteDialog({ runAction, notify, local, project }) {
 
 function AgentDialog({ project, runAction, close, notify, local, repository = false }) {
   const { t, locale } = useLocale();
-  const [provider, setProvider] = useState('codex');
+  const [choice, setChoice] = useState('codex');
+  const [customId, setCustomId] = useState('');
   const [pinnedId, setPinnedId] = useState('');
   const [bridgeId, setBridgeId] = useState('');
   const [pairing, setPairing] = useState(null);
@@ -409,11 +411,16 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
   const [pending, setPending] = useState(false);
   const [threadId, setThreadId] = useState('');
   const [mode, setMode] = useState('auto');
+  const provider = choice === 'custom' ? 'custom-' + customId : choice;
+  const custom = provider.startsWith('custom-');
+  const installed = [...new Set(project.bridges.map(item => item.provider).filter(p => p?.startsWith('custom-')))];
   const bridges = project.bridges.filter(item => (item.provider || 'codex') === provider);
   const bridge = bridges.find(item => item.id === bridgeId) || bridges.find(item => item.online) || bridges[0];
   const desktop = provider === 'antigravity';
-  const source = mode === 'auto' ? (bridge?.candidates.length ? 'existing' : 'new') : mode;
-  const existing = desktop || source === 'existing';
+  const caps = bridge?.capabilities || sessionCapabilities(provider);
+  const source = !caps.createSession ? 'existing' : !caps.attachExisting ? 'new' :
+    mode === 'auto' ? (bridge?.candidates.length ? 'existing' : 'new') : mode;
+  const existing = source === 'existing';
   const validPin = !pinnedId || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pinnedId);
   const flags = [];
   if (gitOnly) flags.push('--git-only');
@@ -426,7 +433,7 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
   }
   const platform = navigator.userAgentData?.platform || navigator.platform;
   const workspaceExample = /^win/i.test(platform) ? 'C:\\path\\to\\shared-project' : '/path/to/shared-project';
-  const command = pairing && pairing.id === bridge?.id && (gitOnly || !desktop || validPin)
+  const command = !custom && pairing && pairing.id === bridge?.id && (gitOnly || !desktop || validPin)
     ? [`echo LOOP_BRIDGE_TOKEN=${pairing.token}`, '| node bridge/index.mjs --token-stdin', '--origin', location.origin, ...flags, '--workspace', `"${workspaceExample}"`].join(' ')
     : '';
   const choose = event => { setBridgeId(event.target.value); setThreadId(''); setPairing(null); setMode('auto'); };
@@ -435,15 +442,20 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
     try { await fn(); } finally { setPending(false); }
   };
   return <div className="dialog-form">
-    {!gitOnly && <label>{t('Agent provider', 'Agent 工具')}<select value={provider} onChange={e => {
-      setProvider(e.target.value); setBridgeId(''); setThreadId(''); setPairing(null); setMode('auto');
-    }}><option value="codex">Codex</option><option value="antigravity">Antigravity</option></select></label>}
+    {!gitOnly && <label>{t('Agent provider', 'Agent 工具')}<select value={choice} onChange={e => {
+      setChoice(e.target.value); setBridgeId(''); setThreadId(''); setPairing(null); setMode('auto');
+    }}><option value="codex">Codex</option><option value="antigravity">Antigravity</option>
+      {installed.map(id => <option key={id} value={id}>{providerName(id)}</option>)}
+      <option value="custom">{t('Custom connector…', '自定义连接器…')}</option></select></label>}
+    {choice === 'custom' && <label>{t('Connector ID', '连接器 ID')}<span>custom-<input value={customId} maxLength={41}
+      placeholder="my-agent" onChange={e => { setCustomId(e.target.value.trim()); setBridgeId(''); setPairing(null); setThreadId(''); setMode('auto'); }}
+      aria-invalid={Boolean(customId) && !validProvider(provider)} /></span></label>}
     {!gitOnly && desktop && <label>{t('IDE session ID (optional)', '指定 IDE 会话 ID（可选）')}<input value={pinnedId} onChange={e => { setPinnedId(e.target.value.trim()); setPairing(null); }}
       placeholder={t('Enter an ID for sessions without a project folder', '无项目目录的会话请填写 ID')} aria-invalid={!validPin}/></label>}
     <details key={bridge?.online ? 'connected' : 'pairing'} open={gitOnly || !bridge?.online} className="bridge-settings">
       <summary><Terminal size={16}/>{bridge?.online ? t('Connected', '已连接') + ' · ' + bridge.name : t('Connect this device', '连接本机')}<ChevronDown size={15}/></summary>
       <div className="bridge-controls">
-      {local && <div className="pairing-options">
+      {local && !custom && <div className="pairing-options">
         <label className="checkbox"><input type="checkbox" checked={inspectGit} onChange={event => {
           setInspectGit(event.target.checked);
           if (!event.target.checked) setGitOnly(false);
@@ -456,15 +468,21 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
         {!bridge && <option value="">{t('Select a bridge', '选择连接器')}</option>}
         {bridges.map(item => <option key={item.id} value={item.id}>{item.name} · {item.online ? t('Online', '在线') : item.gitOnline ? t('Git online', 'Git 已连接') : item.lastSeen ? t('Offline', '离线') : t('Awaiting connection', '待连接')}</option>)}
       </select></label>}
-      <Button icon={Plus} disabled={pending || (!gitOnly && desktop && !validPin)} onClick={() => execute(async () => {
-        const label = gitOnly ? 'Git' : desktop ? 'Antigravity' : 'Codex';
+      <Button icon={Plus} disabled={pending || !validProvider(provider) || (!gitOnly && desktop && !validPin)} onClick={() => execute(async () => {
+        const label = gitOnly ? 'Git' : providerName(provider);
         const result = await runAction('bridges', { provider, name: `${t('Local', '本地')} ${label} ${bridges.length + 1}` });
         if (result) {
           setBridgeId(result.id);
           setThreadId('');
           setPairing({ id: result.id, token: result.token });
         }
-      })}>{t('Create pairing command', '生成配对指令')}</Button>
+      })}>{custom ? t('Create pairing token', '创建配对密钥') : t('Create pairing command', '生成配对指令')}</Button>
+      {custom && pairing?.id === bridge?.id && pairing && <>
+        <label>{t('Workbench URL', '工作台地址')}<input readOnly value={location.origin}/></label>
+        <Button icon={Copy} onClick={() => notify(writeClipboard(location.origin), ['Workbench URL copied.', '已复制工作台地址'])}>{t('Copy URL', '复制地址')}</Button>
+        <label>{t('Connector token', '连接器密钥')}<input readOnly type="password" value={pairing.token}/></label>
+        <Button icon={Copy} onClick={() => notify(writeClipboard(pairing.token), ['Connector token copied.', '已复制连接器密钥'])}>{t('Copy token', '复制密钥')}</Button>
+        <a href="https://github.com/moolukk/project-loop/blob/main/docs/connector-protocol.md" target="_blank" rel="noreferrer">{t('Connector protocol and runnable example', '连接器协议与可运行示例')}</a></>}
       {command && <><p className="muted">{t('Replace the path with the directory you want to share, then run this in the Project Loop repository.', '在 Project Loop 仓库的终端运行，先把路径换成要分享的目录。')}</p>
         <pre className="terminal-code">{command}</pre><Button icon={Copy} onClick={() => notify(writeClipboard(command), ['Pairing command copied.', '已复制配对指令'])}>{t('Copy command', '复制指令')}</Button></>}
       {bridge && <Button variant="quiet" disabled={pending} icon={X} onClick={() => execute(async () => {
@@ -474,7 +492,8 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
       </div>
     </details>
     {gitOnly && bridge?.gitOnline && <p role="status">{t('Repository connected. Open Changes in the workbench to inspect it.', '仓库已连接，可在工作台的「变更」中查看。')}</p>}
-    {!gitOnly && bridge?.online && <form className="dialog-form" onSubmit={event => {
+    {!gitOnly && bridge?.online && !caps.createSession && !caps.attachExisting && <p role="status">{t('Waiting for session capabilities from this connector.', '等待连接器声明支持的会话操作。')}</p>}
+    {!gitOnly && bridge?.online && (caps.createSession || caps.attachExisting) && <form className="dialog-form" onSubmit={event => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
       execute(async () => {
@@ -482,7 +501,7 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
         if (ok) close();
       });
     }}>
-      {!desktop && <label>{t('Session source', '会话来源')}<select value={source} onChange={event => setMode(event.target.value)}><option value="new">{t('New Codex session', '新建 Codex 会话')}</option><option value="existing">{t('Connect an existing session', '接入已有会话')}</option></select></label>}
+      {caps.createSession && caps.attachExisting && <label>{t('Session source', '会话来源')}<select value={source} onChange={event => setMode(event.target.value)}><option value="new">{t('New ' + providerName(provider) + ' session', '新建 ' + providerName(provider) + ' 会话')}</option><option value="existing">{t('Connect an existing session', '接入已有会话')}</option></select></label>}
       {existing && <label>{t('Local session', '本地会话')}<select aria-label={t('Local session', '本地会话')} required value={threadId} onChange={event => setThreadId(event.target.value)}>
         <option value="">{bridge.candidates.length ? t('Select a session', '选择一条会话') : t('No sessions available in this directory', '目录内没有可接入的会话')}</option>
         {bridge.candidates.map(item => <option key={item.id} value={item.id}>{item.title} · {formatTime(item.updatedAt, locale)}</option>)}
@@ -802,7 +821,7 @@ function Workspace() {
             <label>{t('Switch task', '切换任务')}<ChevronDown size={13}/><select aria-label={t('Switch task', '切换任务')} value={task.id} onChange={e => selectTask(e.target.value)}>{current.tasks.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label></div>
             <TaskView enterRoom={enterRoom} notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /></> :
           (desk === 'relay' || desk === 'proof') ? <DeskPreview key={projectId} mode={desk} project={current} who={id => memberName(current, id, t)} open={open} selectTask={selectTask}/> :
-          <Overview enterRoom={enterRoom} key={projectId} who={id => memberName(current, id, t)} me={me} project={current} open={open} selectTask={selectTask} /> :
+          <Overview local={config.peerCapable} enterRoom={enterRoom} key={projectId} who={id => memberName(current, id, t)} me={me} project={current} open={open} selectTask={selectTask} /> :
           <section className="overview empty-project"><Folder size={25} /><h1>{fetching || projectId ? t('Loading project…', '正在载入项目…') : t('Create your first project', '创建你的第一个项目')}</h1>
             {!fetching && !projectId && <><p className="muted">{t('Set a project goal, then invite teammates and connect agents.', '从一个清楚的项目目标开始，再邀请同事和 Agent 加入。')}</p><Button variant="primary" icon={Plus} onClick={() => open({ type: 'project' })}>{t('Create project', '创建项目')}</Button>{config.peerCapable && <Button icon={Link2} onClick={() => open({ type: 'join-device' })}>{t('Enter room code', '输入群码')}</Button>}</>}</section>}
       </main>

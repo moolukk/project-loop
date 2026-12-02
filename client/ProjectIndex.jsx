@@ -1,6 +1,7 @@
 import React, { useId, useState } from 'react';
 import { ArrowUpRight, Bot, Check, ChevronDown, Circle, CircleDot, FolderTree, Link2, Plus, UserRound } from 'lucide-react';
 import { useLocale } from './i18n.jsx';
+import { providerName } from '../shared/providers.mjs';
 import { ProjectThreads } from './ProjectThreads.jsx';
 import { phaseText, taskPhase } from './Overview.jsx';
 import './project-index.css';
@@ -64,7 +65,7 @@ export function ProjectIndex({ project, me, open, overview, selectTask, selected
           const canWake = a.ownerId === me.id || project.grants.some(g => g.sourceId === me.id && g.targetId === a.id);
           const status = a.example ? t('Example','示例') : !a.online ? t('Offline','离线') : canWake ? t('Available','可唤醒') : t('Restricted','需授权');
           const owner = a.ownerId === me.id ? t('You','你') : memberNames.get(a.ownerId);
-          const provider = a.provider === 'antigravity' ? 'Antigravity' : 'Codex';
+          const provider = providerName(a.provider);
           return <button key={a.id} className="explorer-row" onClick={() => open({type:'member',memberId:a.id})}>
             <Bot size={15}/><span className="explorer-agent" title={a.name}>{a.name}{!a.example &&
               <span>{[provider,owner].filter(Boolean).join(' · ')}</span>}</span>

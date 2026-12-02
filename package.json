@@ -22,10 +22,11 @@
     "test:live": "node test/live.mjs",
     "test:multi-live": "node test/multi-live.mjs",
     "test:peer-live": "node --env-file-if-exists=.env test/peer-live.mjs",
-    "test:browser": "node test/browser.mjs && node test/browser-git.mjs"
+    "test:browser": "node test/browser.mjs && node test/browser-git.mjs && node test/browser-tools.mjs"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.3.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "hyperdht": "6.37.0",
     "hyperswarm": "4.17.2",
     "lucide-react": "^1.85.0",

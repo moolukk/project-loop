@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { managedMcpServer } from './managed-mcp.mjs';
 
 const sourceKinds = ['cli', 'vscode', 'exec', 'appServer'];
 const args = [
@@ -29,19 +30,26 @@ function workspaceMatches(path, workspace) {
 }
 
 export class CodexRuntime extends EventEmitter {
-  static async connect(workspace) {
+  static async connect(workspace, grant) {
     const probe = new CodexRuntime(workspace);
-    let names;
+    let external;
     try {
       await probe.initialize();
-      names = await probe.enabledServers();
+      const configured = await probe.configuredServers();
+      if (grant && Object.hasOwn(configured, 'project_loop')) {
+        throw new Error('Codex already has an MCP server named project_loop. Rename it before using project tools.');
+      }
+      external = Object.keys(configured).filter(name => configured[name].enabled !== false);
     } finally {
       probe.close();
     }
-    const runtime = new CodexRuntime(workspace, names);
+    const runtime = new CodexRuntime(workspace, external, grant);
     try {
       await runtime.initialize();
-      if ((await runtime.enabledServers()).length) throw new Error('无法停用 Codex 的外部 MCP 服务');
+      const configured = await runtime.configuredServers();
+      const enabled = Object.keys(configured).filter(name => configured[name].enabled !== false);
+      if (enabled.some(name => name !== runtime.relayName)) throw new Error('无法停用 Codex 的外部 MCP 服务');
+      if (grant && !enabled.includes(runtime.relayName)) throw new Error('Codex could not enable project tools.');
       return runtime;
     } catch (error) {
       runtime.close();
@@ -49,17 +57,29 @@ export class CodexRuntime extends EventEmitter {
     }
   }
 
-  constructor(workspace, disabledServers = []) {
+  constructor(workspace, disabledServers = [], grant) {
     super();
     this.workspace = realpathSync(workspace);
     this.pending = new Map();
     this.sequence = 0;
     const env = { ...process.env };
     for (const name of Object.keys(env)) {
-      if (/^(LOOP_|GH_TOKEN$|GITHUB_)/.test(name)) delete env[name];
+      if (/^(LOOP_|PL_MCP_|GH_TOKEN$|GITHUB_)/.test(name)) delete env[name];
     }
     if (disabledServers.some(name => !/^[\w-]+$/.test(name))) throw new Error('Codex 包含无法停用的 MCP 服务名称');
     const overrides = disabledServers.flatMap(name => ['-c', `mcp_servers.${name}.enabled=false`]);
+    const relay = grant ? managedMcpServer(grant) : null;
+    this.relayName = relay?.name;
+    if (relay) {
+      Object.assign(env, relay.env);
+      const config = {
+        command: relay.command, args: relay.args, env_vars: Object.keys(relay.env),
+        enabled_tools: relay.tools, enabled: true, required: true,
+      };
+      for (const [key, value] of Object.entries(config)) {
+        overrides.push('-c', `mcp_servers.${relay.name}.${key}=${JSON.stringify(value)}`);
+      }
+    }
     this.child = spawn('codex', [...args, ...overrides], { cwd: this.workspace, env, stdio: ['pipe', 'pipe', 'ignore'] });
     this.child.on('error', error => this.stopped(error));
     this.child.on('exit', (code, signal) => this.stopped(new Error(`Codex 连接关闭 (${signal || code})`)));
@@ -119,9 +139,9 @@ export class CodexRuntime extends EventEmitter {
     this.write({ method: 'initialized' });
   }
 
-  async enabledServers() {
+  async configuredServers() {
     const { config } = await this.request('config/read', { cwd: this.workspace });
-    return Object.entries(config.mcp_servers || {}).filter(([, service]) => service.enabled !== false).map(([name]) => name);
+    return config.mcp_servers || {};
   }
 
   async list() {
@@ -148,7 +168,7 @@ export class CodexRuntime extends EventEmitter {
     } else {
       response = await this.request('thread/start', policy);
     }
-    if (!workspaceMatches(response.thread.cwd, this.workspace) || response.approvalPolicy !== 'never' ||
+    if ((threadId && response.thread.id !== threadId) || !workspaceMatches(response.thread.cwd, this.workspace) || response.approvalPolicy !== 'never' ||
       response.sandbox?.type !== 'readOnly' || response.sandbox.networkAccess) {
       throw new Error('Codex 会话未使用指定目录和只读权限');
     }
