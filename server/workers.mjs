@@ -10,6 +10,9 @@ export function handleWorker({ req, path, body, store }) {
     const bridge = Object.values(state.bridges).find(item => item.keyHash === hash(token));
     requireThat(bridge && !bridge.revokedAt && (bridge.lastSeen || bridge.expires > Date.now()), 401, '连接器凭证已撤销或过期');
     const project = state.projects[bridge.projectId];
+    if (path === '/worker/heartbeat' && body.candidates !== undefined) {
+      requireThat((body.provider ?? 'codex') === (bridge.provider ?? 'codex'), 409, '连接器与配对指令的 Agent 工具不一致');
+    }
     bridge.lastSeen = now();
 
     if (path === '/worker/heartbeat') {
@@ -82,7 +85,7 @@ export function handleWorker({ req, path, body, store }) {
         const threadId = field(body.threadId, 100, '会话 ID');
         requireThat(!agent.threadId || agent.threadId === threadId, 409, 'Agent 已绑定到另一条会话');
         requireThat(!project.members.some(member => member.id !== agent.id && member.ownerId === bridge.ownerId &&
-          member.threadId === threadId && !state.bridges[member.bridgeId]?.revokedAt), 409, '该会话已绑定到另一个 Agent');
+          (member.provider ?? 'codex') === (agent.provider ?? 'codex') && member.threadId === threadId && !state.bridges[member.bridgeId]?.revokedAt), 409, '该会话已绑定到另一个 Agent');
         agent.threadId = threadId;
         return {};
       }

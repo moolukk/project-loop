@@ -13,6 +13,7 @@
     "login": "node scripts/login.mjs",
     "test": "node --test test/*.test.mjs",
     "test:live": "node test/live.mjs",
+    "test:multi-live": "node test/multi-live.mjs",
     "test:peer-live": "node --env-file-if-exists=.env test/peer-live.mjs",
     "test:browser": "node test/browser.mjs"
   },

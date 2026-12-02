@@ -30,7 +30,7 @@ function publicProject(state, project, actorId, peerStatus) {
     }),
     runs: project.runs.map(({ lease, ...run }) => run),
     bridges: Object.values(state.bridges).filter(bridge => bridge.projectId === project.id && bridge.ownerId === actorId && !bridge.revokedAt)
-      .map(({ id, name, candidates, lastSeen }) => ({ id, name, candidates, lastSeen, online: isOnline({ lastSeen }) })),
+      .map(({ id, name, provider = 'codex', candidates, lastSeen }) => ({ id, name, provider, candidates, lastSeen, online: isOnline({ lastSeen }) })),
   };
 }
 
@@ -139,7 +139,7 @@ export function handleProjects({ req, route, body, store, person, peerStatus }) 
     }
     if (action === 'wake') {
       const target = memberOf(project, body.targetId);
-      requireThat(!target?.example, 409, '这是示例 Agent，请连接自己的 Codex');
+      requireThat(!target?.example, 409, '这是示例 Agent，请连接本机的会话');
       return wake(project, actorId, body.targetId, body.taskId, field(body.prompt, 3000, '请求内容'), null, body.artifactId);
     }
     if (action === 'runs' && itemId) {
@@ -189,9 +189,11 @@ export function handleProjects({ req, route, body, store, person, peerStatus }) 
     }
     if (action === 'bridges' && !itemId) {
       const name = field(body.name, 50, '连接器名称');
+      const provider = body.provider ?? 'codex';
+      requireThat(['codex','antigravity'].includes(provider), 400, '未知的 Agent 工具');
       const token = secret();
       const bridge = {
-        id: id(), projectId, ownerId: actorId, name, keyHash: hash(token),
+        id: id(), projectId, ownerId: actorId, name, provider, keyHash: hash(token),
         lastSeen: null, candidates: [], expires: Date.now() + 15 * 60_000,
       };
       state.bridges[bridge.id] = bridge;
@@ -218,12 +220,14 @@ export function handleProjects({ req, route, body, store, person, peerStatus }) 
       const bridge = bridgeFor(state, project, actorId, body.bridgeId);
       requireThat(isOnline(bridge), 409, '请先启动本地连接器');
       const threadId = body.threadId == null ? null : field(body.threadId, 100, '会话 ID');
+      const provider = bridge.provider ?? 'codex';
+      requireThat(provider !== 'antigravity' || threadId, 400, '请选择已有的 Antigravity 桌面会话');
       if (threadId) {
         requireThat(bridge.candidates.some(candidate => candidate.id === threadId), 400, '该会话不在连接器提供的本地范围内');
-        requireThat(!project.members.some(member => member.ownerId === actorId && member.threadId === threadId &&
+        requireThat(!project.members.some(member => member.ownerId === actorId && (member.provider ?? 'codex') === provider && member.threadId === threadId &&
           !state.bridges[member.bridgeId]?.revokedAt), 409, '该会话已绑定到另一个 Agent');
       }
-      const agent = { id: id(), kind: 'agent', ownerId: actorId, bridgeId: bridge.id, name, threadId };
+      const agent = { id: id(), kind: 'agent', ownerId: actorId, bridgeId: bridge.id, name, provider, threadId };
       project.members.push(agent);
       activity(project, 'agentJoined', actorId, { targetId: agent.id });
       return { id: agent.id };

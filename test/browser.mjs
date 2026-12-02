@@ -82,6 +82,22 @@ try {
   assert.equal(await writer.locator('.task-phase').innerText(), '进行中');
   await button(lead, '展开项目成员').click();
   await button(dialog(lead), '接入 Agent').click();
+  await dialog(lead).getByLabel('Agent 工具').selectOption('antigravity');
+  const ideSession = crypto.randomUUID();
+  await dialog(lead).getByLabel(/指定 IDE 会话 ID/).fill(ideSession);
+  await button(dialog(lead), '生成配对指令').click();
+  const desktopCommand = await dialog(lead).locator('.terminal-code').innerText();
+  assert.ok(desktopCommand.includes('--provider antigravity --session-id ' + ideSession));
+  const desktopToken = desktopCommand.match(/LOOP_BRIDGE_TOKEN=([\w-]+)/)[1];
+  await hub.worker(desktopToken, 'heartbeat', { provider: 'antigravity', candidates: [
+    {id: ideSession, title: '桌面讨论', updatedAt: new Date().toISOString()},
+  ] });
+  await dialog(lead).getByLabel('本地会话').selectOption(ideSession);
+  await dialog(lead).getByLabel('Agent 名称').fill('Antigravity');
+  await button(dialog(lead), '加入项目').click();
+  await button(lead, '展开项目成员').click();
+  await lead.locator('.member-row').filter({hasText:'Antigravity 桌面会话'}).waitFor();
+  await button(dialog(lead), '接入 Agent').click();
   await button(dialog(lead), '生成配对指令').click();
   const command = await dialog(lead).locator('.terminal-code').innerText();
   const token = command.match(/LOOP_BRIDGE_TOKEN=([\w-]+)/)[1];

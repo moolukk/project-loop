@@ -3,13 +3,17 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { CodexRuntime } from './codex.mjs';
 
 const { values } = parseArgs({
-  options: { origin: { type: 'string', default: 'http://127.0.0.1:4738' }, workspace: { type: 'string' } },
+  options: {
+    origin: { type: 'string', default: 'http://127.0.0.1:4738' }, workspace: { type: 'string' },
+    provider: { type: 'string', default: 'codex' }, 'session-id': { type: 'string' },
+  },
 });
 
 function briefFor(job) {
   if (job.roomMessages) return [
     'Reply directly to the requester as the named agent in this shared project group conversation. Use the language of the conversation.',
-    'Put the reply in summary, leave title and content empty, and return null for handoff. Only share information intended for all members.',
+    'Only share information intended for all members.',
+    ...(provider === 'codex' ? ['Put the reply in summary, leave title and content empty, and return null for handoff.'] : []),
     JSON.stringify({ project: job.project, agent: job.agentName, recentMessages: job.roomMessages, sender: job.requester, message: job.prompt }),
   ].join('\n');
   return [
@@ -25,6 +29,8 @@ function briefFor(job) {
   ].join('\n');
 }
 
+const provider = values.provider;
+const label = provider === 'antigravity' ? 'Antigravity' : 'Codex';
 const token = process.env.LOOP_BRIDGE_TOKEN;
 async function post(path, body) {
   const res = await fetch(new URL(`/worker/${path}`, values.origin), {
@@ -61,8 +67,12 @@ async function run() {
   if (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && origin.hostname === '127.0.0.1')) {
     throw new Error('远程连接器需要 HTTPS 地址');
   }
-  runtime = await CodexRuntime.connect(values.workspace);
-  await post('heartbeat', { candidates: await runtime.list() });
+  if (!['codex','antigravity'].includes(provider)) throw Error('未知的 Agent 工具');
+  if (provider === 'antigravity') {
+    const { AntigravityRuntime } = await import('./antigravity.mjs');
+    runtime = await AntigravityRuntime.connect(values.workspace, values['session-id']);
+  } else runtime = await CodexRuntime.connect(values.workspace);
+  await post('heartbeat', { provider, candidates: await runtime.list() });
   console.log(`连接器已上线 · ${runtime.workspace}`);
   let nextCatalog = Date.now() + 6000;
   let fatal = null;
@@ -77,7 +87,7 @@ async function run() {
       let job;
       try {
         if (Date.now() >= nextCatalog) {
-          await post('heartbeat', { candidates: await runtime.list() });
+          await post('heartbeat', { provider, candidates: await runtime.list() });
           nextCatalog = Date.now() + 6000;
         }
         job = await post('claim', {});
@@ -96,11 +106,11 @@ async function run() {
       try {
         const threadId = await runtime.open(job.threadId);
         if (!job.threadId) await post('bind', { ...receipt, threadId });
-        console.log(`Codex 已接收任务 · ${job.runId.slice(0, 8)} · ${threadId}`);
-        result = await runtime.turn(threadId, briefFor(job));
+        console.log(`${label} 已接收任务 · ${job.runId.slice(0, 8)} · ${threadId}`);
+        result = await runtime.turn(threadId, briefFor(job), { room: Array.isArray(job.roomMessages) });
       } catch (error) {
         console.error(`运行未完成 · ${job.runId.slice(0, 8)} · ${error.message}`);
-        result = { error: '本地 Codex 未返回结果。请在连接器终端查看原因后重试。' };
+        result = { error: `本地 ${label} 未返回结果。请在连接器终端查看原因后重试。` };
       }
       await finish({ ...receipt, ...result }).catch(error => console.error(`结果未能回传 · ${error.message}`));
       nextCatalog = 0;

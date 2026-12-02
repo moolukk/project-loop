@@ -91,7 +91,9 @@ export async function handleAuth({ req, res, url, path, body, send, store, confi
     requireThat(localKey && typeof body.key === 'string' && hash(body.key) === hash(localKey), 404, '本机登录入口不可用');
     let profile;
     try {
-      const { stdout } = await exec('gh', ['api', 'user', '--jq', '{id,login,name}'], { timeout: 10_000 });
+      const env = { ...process.env };
+      if (process.platform === 'darwin') env.PATH = [env.PATH, '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean).join(':');
+      const { stdout } = await exec('gh', ['api', 'user', '--jq', '{id,login,name}'], { timeout: 10_000, env });
       profile = JSON.parse(stdout);
     } catch {
       requireThat(false, 502, '本机 GitHub CLI 登录不可用，请先运行 gh auth status');

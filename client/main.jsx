@@ -277,7 +277,7 @@ function People({ project, me, open, selectTask, runAction }) {
     </div>
     <div className="member-group"><h3>Agent <span>{agents.length}</span></h3>
       {agents.map(item => <button key={item.id} className="member-row" onClick={() => open({ type: 'member', memberId: item.id })}>
-        <Avatar participant={item} /><span><strong>{item.name}</strong><span>{item.disabled ? '已断开' : item.example ? '示例会话' : item.attached ? 'Codex 会话' : '首次唤醒时新建会话'}</span></span>
+        <Avatar participant={item} /><span><strong>{item.name}</strong><span>{item.disabled ? '已断开' : item.example ? '示例会话' : item.attached ? (item.provider === 'antigravity' ? 'Antigravity 桌面会话' : 'Codex 会话') : '首次唤醒时新建会话'}</span></span>
         <i className={`dot ${item.online ? 'green' : ''}`} title={item.example ? '示例运行记录' : item.online ? '连接器在线' : '连接器离线'} /></button>)}
       <Button variant="dashed" icon={Plus} onClick={() => open({ type: 'agent' })}>接入 Agent</Button>
     </div>
@@ -351,31 +351,41 @@ function InviteDialog({ runAction, notify, local, project }) {
 }
 
 function AgentDialog({ project, runAction, close, notify }) {
+  const [provider, setProvider] = useState('codex');
+  const [pinnedId, setPinnedId] = useState('');
   const [bridgeId, setBridgeId] = useState('');
   const [command, setCommand] = useState('');
   const [pending, setPending] = useState(false);
   const [threadId, setThreadId] = useState('');
   const [mode, setMode] = useState('new');
-  const bridge = project.bridges.find(item => item.id === bridgeId) || project.bridges.find(item => item.online) || project.bridges[0];
+  const bridges = project.bridges.filter(item => (item.provider || 'codex') === provider);
+  const bridge = bridges.find(item => item.id === bridgeId) || bridges.find(item => item.online) || bridges[0];
+  const desktop = provider === 'antigravity';
+  const existing = desktop || mode === 'existing';
+  const validPin = !pinnedId || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pinnedId);
   const choose = event => { setBridgeId(event.target.value); setThreadId(''); };
   const execute = async fn => {
     setPending(true);
     try { await fn(); } finally { setPending(false); }
   };
   return <div className="dialog-form">
-    <p className="muted">Agent 有自己的项目身份。它可以沿用你选择的 Codex 会话，也可以在首次唤醒时新建。</p>
+    <label>Agent 工具<select value={provider} onChange={e => {
+      setProvider(e.target.value); setBridgeId(''); setThreadId(''); setCommand(''); setMode('new');
+    }}><option value="codex">Codex</option><option value="antigravity">Antigravity</option></select></label>
+    {desktop && <label>指定 IDE 会话 ID（可选）<input value={pinnedId} onChange={e => { setPinnedId(e.target.value.trim()); setCommand(''); }}
+      placeholder="无项目目录的会话请填写 ID" aria-invalid={!validPin}/></label>}
     <div className="subsection">
       <h3><Terminal size={16} /> 本地连接器</h3>
-      {project.bridges.length > 0 && <label>连接器<select value={bridge?.id || ''} onChange={choose} aria-label="连接器">
+      {bridges.length > 0 && <label>连接器<select value={bridge?.id || ''} onChange={choose} aria-label="连接器">
         {!bridge && <option value="">选择连接器</option>}
-        {project.bridges.map(item => <option key={item.id} value={item.id}>{item.name} · {item.online ? '在线' : item.lastSeen ? '离线' : '待连接'}</option>)}
+        {bridges.map(item => <option key={item.id} value={item.id}>{item.name} · {item.online ? '在线' : item.lastSeen ? '离线' : '待连接'}</option>)}
       </select></label>}
-      <Button icon={Plus} disabled={pending} onClick={() => execute(async () => {
-        const result = await runAction('bridges', { name: `本地 Codex ${project.bridges.length + 1}` });
+      <Button icon={Plus} disabled={pending || (desktop && !validPin)} onClick={() => execute(async () => {
+        const result = await runAction('bridges', { provider, name: `本地 ${desktop ? 'Antigravity' : 'Codex'} ${bridges.length + 1}` });
         if (result) {
           setBridgeId(result.id);
           setThreadId('');
-          setCommand(`LOOP_BRIDGE_TOKEN=${result.token} npm run bridge -- --origin ${location.origin} --workspace "/path/to/shared-project"`);
+          setCommand(`LOOP_BRIDGE_TOKEN=${result.token} npm run bridge -- --origin ${location.origin}${desktop ? ' --provider antigravity' + (pinnedId ? ' --session-id ' + pinnedId : '') : ''} --workspace "/path/to/shared-project"`);
         }
       })}>生成配对指令</Button>
       {command && <><p className="muted">在 Project Loop 仓库的终端运行，先把路径换成要分享的目录。</p>
@@ -390,17 +400,17 @@ function AgentDialog({ project, runAction, close, notify }) {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
       execute(async () => {
-        const ok = await runAction('agents', { bridgeId: bridge.id, name: fields.get('name'), threadId: mode === 'existing' ? threadId : null });
+        const ok = await runAction('agents', { bridgeId: bridge.id, name: fields.get('name'), threadId: existing ? threadId : null });
         if (ok) close();
       });
     }}>
       <label>Agent 名称<input name="name" required maxLength={40} placeholder="例如，Scout" /></label>
-      <label>会话来源<select value={mode} onChange={event => setMode(event.target.value)}><option value="new">新建 Codex 会话</option><option value="existing">接入已有会话</option></select></label>
-      {mode === 'existing' && <label>本地会话<select aria-label="本地会话" required value={threadId} onChange={event => setThreadId(event.target.value)}>
+      {!desktop && <label>会话来源<select value={mode} onChange={event => setMode(event.target.value)}><option value="new">新建 Codex 会话</option><option value="existing">接入已有会话</option></select></label>}
+      {existing && <label>本地会话<select aria-label="本地会话" required value={threadId} onChange={event => setThreadId(event.target.value)}>
         <option value="">{bridge.candidates.length ? '选择一条会话' : '目录内没有可接入的会话'}</option>
         {bridge.candidates.map(item => <option key={item.id} value={item.id}>{item.title} · {clock(item.updatedAt)}</option>)}
       </select><small>仅选择可以在本项目继续使用的会话。运行结果会分享给项目成员。</small></label>}
-      <Button icon={ArrowRight} variant="primary" disabled={pending || (mode === 'existing' && !threadId)}>加入项目</Button>
+      <Button icon={ArrowRight} variant="primary" disabled={pending || (existing && !threadId)}>加入项目</Button>
     </form>}
   </div>;
 }
