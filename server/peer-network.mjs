@@ -5,6 +5,7 @@ import { importMessage, importRoster, localMessage, localRoster } from './peer-r
 
 const frameLimit = 512 * 1024;
 const receiptStates = new Set(['queued', 'running', 'completed', 'failed', 'cancelled', 'denied']);
+const probeNonce = /^[A-Za-z0-9_-]{22}$/;
 
 function session(stream, { projectId, room, store, device, online, tickMs }) {
   const remote = Buffer.from(stream.remotePublicKey).toString('base64url');
@@ -14,9 +15,30 @@ function session(stream, { projectId, room, store, device, online, tickMs }) {
   const send = packet => stream.write(JSON.stringify(packet) + '\n');
   const decoder = new StringDecoder();
   const receipts = new Map();
+  let supportsCheck = false, pendingCheck = null;
   let input = '', verified = false, cursor = null, lastReceived = null, previousRoster, blocked = false;
   const timeout = setTimeout(() => stream.destroy(), 12000);
   const tick = setInterval(pump, tickMs);
+
+  function finishCheck(status) {
+    if (!pendingCheck) return;
+    const { resolve, timer, start } = pendingCheck;
+    clearTimeout(timer);
+    pendingCheck = null;
+    resolve(status === 'replied' ? { status, rttMs: Math.round(performance.now() - start) } : { status });
+  }
+
+  function checkConnection() {
+    if (stream.destroyed) return Promise.resolve({ status: 'disconnected' });
+    if (!supportsCheck) return Promise.resolve({ status: 'unsupported' });
+    if (pendingCheck) return pendingCheck.result;
+    const challenge = randomBytes(16).toString('base64url');
+    const result = Promise.withResolvers();
+    pendingCheck = { challenge, start: performance.now(), result: result.promise, resolve: result.resolve,
+      timer: setTimeout(() => finishCheck('timeout'), 4000) };
+    try { send({ type: 'ping', challenge }); } catch { finishCheck('disconnected'); }
+    return result.promise;
+  }
 
   function pump() {
     if (!verified || cursor === null || blocked || stream.destroyed) return;
@@ -53,6 +75,7 @@ function session(stream, { projectId, room, store, device, online, tickMs }) {
 
   function receive(frame) {
     if (frame.type === 'hello' && !verified && /^[A-Za-z0-9_-]{43}$/.test(frame.nonce)) {
+      supportsCheck = frame.connectionCheck === 1;
       send({ type: 'proof', value: proof(device, remote, frame.nonce).toString('base64url') });
       return;
     }
@@ -61,9 +84,17 @@ function session(stream, { projectId, room, store, device, online, tickMs }) {
           !timingSafeEqual(proof(remote, device, nonce), Buffer.from(frame.value, 'base64url'))) throw Error('Invalid membership');
       verified = true;
       clearTimeout(timeout);
-      online.add(remote);
+      online.set(remote, checkConnection);
       const last = store.read(s => s.projects[projectId].roomMessages?.findLast(m => m.peer === remote)?.id);
       send({ type: 'resume', after: last ? last.slice(remote.length + 1) : null });
+      return;
+    }
+    if (supportsCheck && frame.type === 'ping' && probeNonce.test(frame.challenge)) {
+      send({ type: 'pong', challenge: frame.challenge });
+      return;
+    }
+    if (supportsCheck && frame.type === 'pong' && probeNonce.test(frame.challenge)) {
+      if (pendingCheck?.challenge === frame.challenge) finishCheck('replied');
       return;
     }
     if (frame.type === 'resume' && cursor === null && (frame.after === null || typeof frame.after === 'string' && frame.after.length === 36)) {
@@ -87,7 +118,8 @@ function session(stream, { projectId, room, store, device, online, tickMs }) {
   stream.on('close', () => {
     clearInterval(tick);
     clearTimeout(timeout);
-    if (verified) online.delete(remote);
+    finishCheck('disconnected');
+    if (online.get(remote) === checkConnection) online.delete(remote);
   });
   stream.on('drain', () => { blocked = false; pump(); });
   stream.on('data', chunk => {
@@ -103,7 +135,7 @@ function session(stream, { projectId, room, store, device, online, tickMs }) {
       if (input.length > frameLimit) throw Error('Frame too large');
     } catch { stream.destroy(); }
   });
-  send({ type: 'hello', nonce });
+  send({ type: 'hello', nonce, connectionCheck: 1 });
 }
 
 export function peerNetwork(store, options = {}) {
@@ -115,11 +147,11 @@ export function peerNetwork(store, options = {}) {
     const seed = Buffer.from(room.seed, 'base64url');
     const swarm = new Hyperswarm({ seed, maxPeers: 32, bootstrap: options.bootstrap });
     const device = Buffer.from(swarm.keyPair.publicKey).toString('base64url');
-    const online = new Set();
-    networks.set(projectId, { swarm, online });
+    const online = new Map();
     swarm.on('connection', stream => session(stream, { store, room, projectId, device, online, tickMs: options.tickMs || 500 }));
     const topic = createHash('sha256').update('project-loop/group/v1/' + projectId + '/' + room.key).digest();
     const discovery = swarm.join(topic);
+    networks.set(projectId, { swarm, online, discovery, retriedAt: 0 });
     // Simultaneous joiners can finish their first lookup before either announcement is visible.
     void discovery.flushed().then(() => {
       if (!swarm.destroyed) return discovery.refresh();
@@ -131,8 +163,20 @@ export function peerNetwork(store, options = {}) {
     start,
     restore() { for (const id of store.read(s => Object.keys(s.peerRooms || {}))) start(id); },
     status(projectId) {
-      const online = networks.get(projectId)?.online;
-      return { count: online?.size || 0, devices: online || new Set() };
+      const devices = new Set(networks.get(projectId)?.online.keys());
+      return { count: devices.size, devices };
+    },
+    async check(projectId) {
+      const entry = networks.get(projectId);
+      const room = store.read(s => s.peerRooms?.[projectId]);
+      const state = !room ? 'local' : room.paused ? 'paused' : entry?.online.size ? 'checked' : 'waiting';
+      if (state === 'waiting' && entry && Date.now() - entry.retriedAt > 10000) {
+        entry.retriedAt = Date.now();
+        void entry.discovery.refresh().catch(() => {});
+      }
+      const devices = state === 'checked' ? await Promise.all(Array.from(entry.online, async ([id, check]) =>
+        ({ id, ...await check() }))) : [];
+      return { state, devices, checkedAt: new Date().toISOString() };
     },
     async stop(id) {
       const entry = networks.get(id);

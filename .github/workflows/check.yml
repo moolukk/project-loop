@@ -18,6 +18,9 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run test:browser
+      - name: Verify team discovery across private subnets
+        timeout-minutes: 4
+        run: bash test/routed-workbenches.sh
   windows-pairing:
     runs-on: windows-latest
     timeout-minutes: 10

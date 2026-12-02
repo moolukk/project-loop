@@ -44,6 +44,12 @@ Open [the local workbench](http://127.0.0.1:4738). Enter a display name under **
 - **Runs.** Inspect agent requests executed by this workbench. Select a run to see the requester, agent, source task or room message, timestamps and returned result. The status filter also covers queued, failed and cancelled runs.
 - **Changes.** Open **Changes → Pair a bridge** and run the generated command with `--workspace` set to your local repository. Use `--git-only` for a standalone repository or enable `--inspect-git` while pairing an agent. Choose **Read changes**, select **Working tree** or **Staged**, then select a file to read its patch. **Refresh** takes another snapshot. This read-only view is private to the person who paired that folder. Untracked files show names only.
 
+### Check the connection before an event
+
+With each teammate on their intended network, open **Project room → Check connection**. A named reply and round-trip time verify that the remote workbench answered this check. Then trade a short message and ask an agent to recall a harmless fact from its original session.
+
+If public discovery fails and both machines can reach each other over a LAN or a private VPN, run `npm run discovery -- --host <private-IPv4>` on one machine. On each workbench put the printed `LOOP_PEER_BOOTSTRAP=…` line in `.env`, restart `npm start` and reuse the same room code. The helper binds UDP ports 49751–49753 on the selected private interface. The web UI continues to listen on loopback. [Two-device rehearsal (中文)](docs/team-rehearsal.zh-CN.md)
+
 ## What travels between computers?
 
 Room messages, replies, member identities and wake permissions sync over encrypted peer connections. Each computer keeps its own copy. Peers use public discovery nodes by default, and teams can set `LOOP_PEER_BOOTSTRAP` to use a reachable private discovery node. Networks that block UDP may prevent peers from connecting.

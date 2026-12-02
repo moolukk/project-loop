@@ -19,7 +19,7 @@ function publicProject(state, project, actorId, peerStatus, gitOnline) {
     peerRoom: state.peerRooms?.[project.id] ? { paused: !!state.peerRooms[project.id].paused, connected: peerStatus.count } : null,
     roomMessages: [...(project.roomMessages || [])].sort((a, b) => a.at.localeCompare(b.at)),
     members: project.members.map(member => {
-      if (member.peer) return { ...member, online: !!member.online && peerStatus.devices.has(member.peer) };
+      if (member.peer) return { ...member, online: peerStatus.devices.has(member.peer) && (member.kind === 'human' || !!member.online) };
       if (member.kind === 'human') return { ...publicPerson(state.people[member.id]), kind: 'human' };
       const { threadId, bridgeId, ...visible } = member;
       return {

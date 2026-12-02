@@ -1,6 +1,13 @@
 .project-room { max-width: 1040px; }
 .workspace .project-room .room-heading h1 { margin:0; font-size:20px; line-height:1.3; letter-spacing:-.035em; font-weight:640; }
 .room-heading { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.room-connection { margin-top:5px; color:var(--muted); font-size:12px; }
+.room-connection-bar,.room-connection-bar span { display:flex; align-items:center; gap:6px; }
+.room-connection-bar { justify-content:space-between; flex-wrap:wrap; }
+.room-connection-bar button { border:0; padding:4px 0; background:transparent; color:var(--agent-ink); font-size:12px; }
+.room-connection-bar button:disabled { color:var(--quiet); }
+.room-check-result { margin-top:4px; overflow-wrap:anywhere; }
+.room-check-result strong { color:var(--ink); font-weight:550; }
 .room-log { margin: 0; padding: 4px 6px 15px 0; height: clamp(240px,calc(100dvh - 260px),840px); overflow-y: auto; scrollbar-width: thin; }
 .room-empty { margin: 20px 0; color: var(--quiet); font-size: 13px; }
 .room-link-notice { margin:8px 0; color:var(--muted); font-size:12px; }

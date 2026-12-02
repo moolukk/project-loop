@@ -105,6 +105,11 @@ export function createHub(config, store = openStore(config.storePath)) {
           peers.start(result.id);
           return send(200, result);
         }
+        if (req.method === 'POST' && resource === 'projects' && action === 'connection-check' && route.length === 5) {
+          requireThat(local(), 403, '请在本机工作台连接其他设备');
+          store.read(state => projectAccess(state, projectId, person.id));
+          return send(200, await peers.check(projectId));
+        }
         if (req.method === 'POST' && resource === 'projects' && action === 'devices' && route.length === 5) {
           requireThat(local(), 403, '请在本机工作台连接其他设备');
           if (body.pause === true) {

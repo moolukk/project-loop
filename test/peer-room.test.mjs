@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, realpath } from 'node:fs/promises';
@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CodexRuntime } from '../bridge/codex.mjs';
 import testnet from 'hyperdht/testnet.js';
+import Hyperswarm from 'hyperswarm';
 import { harness } from './harness.mjs';
 
 async function until(read, timeout = 20000) {
@@ -44,9 +45,27 @@ test('two independent workbenches share a room, preserve local sessions, and res
   const bobPerson = await bob.demo('队友');
   const { id } = await alice.json('/api/projects', { name: '比赛项目' });
   const base = '/api/projects/' + id;
+  const check = base + '/connection-check';
+  assert.equal((await alice.json(check, {})).state, 'local');
+  const outsider = a.browser();
+  await outsider.demo('Other project');
+  await outsider.json(check, {}, 404);
   const invite = await alice.json(base + '/devices', {});
+  const waiting = await alice.json(check, {});
+  assert.equal(waiting.state, 'waiting');
+  assert.deepEqual(waiting.devices, []);
   assert.equal((await bob.json('/api/peer-join', invite)).id, id);
   const source = await until(async () => (await alice.json(base)).members.find(m => m.peer && m.name === '队友'));
+  assert.equal(source.online, true);
+  const confirmed = await alice.json(check, {});
+  assert.equal(confirmed.state, 'checked');
+  assert.ok(Number.isFinite(Date.parse(confirmed.checkedAt)));
+  assert.equal(confirmed.devices[0].id, source.peer);
+  assert.equal(confirmed.devices[0].status, 'replied');
+  assert.ok(confirmed.devices[0].rttMs >= 0);
+  assert.equal((await bob.json(check, {})).devices[0].status, 'replied');
+  assert.equal((await alice.json(base)).roomMessages.length, 0);
+  assert.equal((await bob.json(base)).roomMessages.length, 0);
   const bridge = await alice.json(base + '/bridges', { name: '主机连接器' });
   const live = process.env.LOOP_TEST_PEER_CODEX === '1';
   let threadId = 'private-local-thread';
@@ -95,6 +114,9 @@ test('two independent workbenches share a room, preserve local sessions, and res
 
   await bob.json(base + '/devices', { pause: true });
   await until(async () => !(await alice.json(base)).peerRoom.connected);
+  assert.equal((await bob.json(check, {})).state, 'paused');
+  assert.equal((await alice.json(check, {})).state, 'waiting');
+  assert.equal((await alice.json(base)).members.find(m => m.id === source.id).online, false);
   await alice.json(base + '/room', { text: '离线期间的更新', clientId: randomUUID() });
   assert.ok(!(await bob.json(base)).roomMessages.some(m => m.text === '离线期间的更新'));
   await b.close();
@@ -104,6 +126,7 @@ test('two independent workbenches share a room, preserve local sessions, and res
   await reader.json('/api/peer-join', invite);
   await until(async () => (await reader.json(base)).roomMessages.some(m => m.text === '离线期间的更新'));
   const restored = await reader.json(base);
+  assert.equal((await reader.json(check, {})).devices[0].status, 'replied');
   assert.equal(restored.roomMessages.filter(m => m.replyTo === msg.id).length, 1);
   assert.equal((await alice.json(base)).runs.filter(r => r.targetId === agent.id).length, 1);
   await alice.json(base + '/grants', { sourceId: source.id, targetId: agent.id, allowed: false });
@@ -132,4 +155,59 @@ test('two teammates keep talking while the project creator is offline', async t 
   assert.equal((await creator.json(base)).roomMessages.length, 0);
   await creator.json(base + '/devices', {});
   await until(async () => (await creator.json(base)).roomMessages.length === 2);
+});
+
+test('connection checks distinguish older peers, timeouts and dropped streams', { timeout: 30000 }, async t => {
+  const net = await testnet(3);
+  const hub = await harness({ peerOptions: { bootstrap: net.bootstrap, tickMs: 50 } });
+  const peers = [];
+  t.after(async () => {
+    await Promise.all(peers.map(s => s.destroy()));
+    await hub.close();
+    await net.destroy();
+  });
+  const owner = hub.browser(); await owner.demo('Host');
+  const { id } = await owner.json('/api/projects', { name: 'Compatibility fixture' });
+  const base = '/api/projects/' + id;
+  const { code } = await owner.json(base + '/devices', {});
+  const key = code.split('.')[2];
+  const topic = createHash('sha256').update('project-loop/group/v1/' + id + '/' + key).digest();
+  let dropOnPing = false, legacyProbes = 0;
+  for (const modern of [false, true]) {
+    const swarm = new Hyperswarm({ bootstrap: net.bootstrap });
+    peers.push(swarm);
+    const device = Buffer.from(swarm.keyPair.publicKey).toString('base64url');
+    swarm.on('connection', stream => {
+      const remote = Buffer.from(stream.remotePublicKey).toString('base64url');
+      const send = message => stream.write(JSON.stringify(message) + '\n');
+      let buffer = '';
+      stream.on('error', () => {});
+      stream.on('data', chunk => {
+        buffer += chunk.toString();
+        const frames = buffer.split('\n');
+        buffer = frames.pop();
+        for (const wire of frames) {
+          const frame = JSON.parse(wire);
+          if (frame.type === 'hello') {
+            const value = createHmac('sha256', Buffer.from(key, 'base64url'))
+              .update(['loop-room-v1', id, device, remote, frame.nonce].join('/')).digest('base64url');
+            send({ type: 'proof', value });
+          } else if (frame.type === 'ping') {
+            if (!modern) legacyProbes++;
+            else if (dropOnPing) stream.destroy();
+            else send({ type: 'pong', challenge: randomBytes(16).toString('base64url') });
+          }
+        }
+      });
+      send({ type:'hello', nonce:randomBytes(32).toString('base64url'), connectionCheck:modern ? 1 : undefined });
+    });
+    swarm.join(topic);
+  }
+  await until(async () => (await owner.json(base)).peerRoom.connected === 2);
+  const check = () => owner.json(base + '/connection-check', {});
+  assert.deepEqual((await check()).devices.map(d => d.status).sort(), ['timeout', 'unsupported']);
+  dropOnPing = true;
+  assert.deepEqual((await check()).devices.map(d => d.status).sort(), ['disconnected', 'unsupported']);
+  assert.equal(legacyProbes, 0);
+  assert.equal((await owner.json(base)).roomMessages.length, 0);
 });

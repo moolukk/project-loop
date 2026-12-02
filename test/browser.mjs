@@ -218,6 +218,13 @@ try {
   await button(remote, '发送').click();
   await lead.getByRole('log').getByText('我从自己的工作台进群了。').waitFor();
   await remote.getByRole('log').getByText('大家好，我来整理离线访谈。').waitFor();
+  const messageCount = await remote.getByRole('log').getByRole('article').count();
+  await button(remote, '检查连接').click();
+  const checkResult = remote.locator('.room-check-result');
+  await checkResult.getByText('工作台已应答', { exact:false }).waitFor();
+  assert.match(await checkResult.innerText(), /产品负责人/);
+  assert.match(await checkResult.innerText(), /上次检查/);
+  assert.equal(await remote.getByRole('log').getByRole('article').count(), messageCount);
   await checkMessageSide(remote, '我从自己的工作台进群了。', 'right');
   await checkMessageSide(remote, '访谈材料将放在任务里。', 'left');
   assert.ok(await remote.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

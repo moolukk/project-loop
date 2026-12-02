@@ -16,6 +16,7 @@
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/index.mjs",
     "bridge": "node bridge/index.mjs",
+    "discovery": "node scripts/discovery.mjs",
     "login": "node scripts/login.mjs",
     "test": "node --test test/*.test.mjs",
     "test:live": "node test/live.mjs",

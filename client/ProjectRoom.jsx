@@ -2,6 +2,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, AtSign, ChevronDown, Code2, ListPlus } from 'lucide-react';
 import { formatTime, useLocale } from './i18n.jsx';
 import { localizeError } from './i18n-errors.js';
+import { roomAgentLabels, roomMention } from './room-mentions.js';
+import { RoomConnection } from './RoomConnection.jsx';
 import './project-room.css';
 
 const deliveryLabels = {
@@ -10,7 +12,8 @@ const deliveryLabels = {
   pending: ['Waiting to sync with peer','等待同步至对方设备'], denied: ['Permission denied by peer','对方未授权']
 };
 const errors = {
-  ambiguous: ['Select the agent you want to mention.','请选择要唤醒的 Agent。'],
+  ambiguous: ['Several agents have this name. Select one by owner.','有多个同名 Agent，请按所有者选择。'],
+  conflict: ['The typed mention and selected agent differ. Choose the intended agent.','输入的 @ 对象与选中的 Agent 不同，请确认后发送。'],
   unavailable: ['This agent is disconnected or has not granted you access.','该 Agent 尚未授权或已断开。'],
   empty: ['Write a message first.','写下你想说的话。']
 };
@@ -35,6 +38,8 @@ export function ProjectRoom({ project, me, runAction, open }) {
   const createTaskLabel = t('Create task from message','从消息创建任务');
   const members = new Map(project.members.map(m=>[m.id,m]));
   const agents = project.members.filter(m => m.kind === 'agent' && !m.disabled && !m.example);
+  const labels = roomAgentLabels(agents, members, me.id, t('You','你'));
+  const labelFor = id => labels.get(id) || members.get(id)?.name;
   const allowed = agent => agent.ownerId === me.id || project.grants.some(g=>g.targetId===agent.id && g.sourceId===me.id);
   const runs = new Map(project.runs.filter(r=>r.roomMessageId).map(r=>[r.id,r]));
   useEffect(() => {
@@ -78,14 +83,8 @@ export function ProjectRoom({ project, me, runAction, open }) {
   async function send(e) {
     e.preventDefault();
     if (sending || !draft.text.trim()) return;
-    let text = draft.text.trim(), targetId = draft.targetId || null;
-    if (!targetId && text.startsWith('@')) {
-      const matches = project.members.filter(a => a.kind === 'agent' && (text === '@'+a.name || text.startsWith('@'+a.name+' ') || text.startsWith('@'+a.name+'\n')));
-      if (matches.length === 1) {
-        targetId = matches[0].id;
-        text = text.slice(matches[0].name.length+1).trim();
-      } else if (matches.length > 1) { setError('ambiguous'); return; }
-    }
+    const {text, targetId, error} = roomMention(draft.text, draft.targetId, project.members);
+    if (error) { setError(error); return; }
     if (targetId && !agents.some(a=>a.id === targetId && allowed(a))) { setError('unavailable'); return; }
     if (!text) { setError('empty'); return; }
     setSending(true);
@@ -95,7 +94,7 @@ export function ProjectRoom({ project, me, runAction, open }) {
     } finally { setSending(false); }
   }
   return <section className="project-room">
-    <header className="room-heading"><h1>{t('Room','群会话')}</h1></header>
+    <header className="room-heading"><h1>{t('Room','群会话')}</h1><RoomConnection project={project} runAction={runAction}/></header>
     {linkedId && !hasLinkedMessage && <p className="room-link-notice" role="status">{t('The linked message is unavailable on this device.','本机暂时没有这条来源消息。')}</p>}
     <div ref={log} className="room-log" role="log" aria-label={t('Room messages','群消息记录')} aria-live="polite" onScroll={e=>{
       const el=e.currentTarget; atEnd.current=el.scrollHeight-el.scrollTop-el.clientHeight<40;
@@ -109,12 +108,12 @@ export function ProjectRoom({ project, me, runAction, open }) {
         return <article className="room-message" id={anchorFor(m.id)} tabIndex={-1} data-linked={linkedId === m.id || undefined} data-side={mine ? 'mine' : 'theirs'} data-author={agent ? 'agent' : 'human'} key={m.id}>
           <span className={'avatar sm '+(agent?'agent':'human')} aria-hidden="true">{agent?<Code2 size={15}/>:Array.from(author?.name || t('Member','人'))[0]}</span>
           <div className="message-body">
-            <header><strong>{author?.name || t('Project member','项目成员')}</strong>{agent && <small>{mine ? t('Your agent','你的 Agent') : 'Agent'}</small>}<time dateTime={m.at}>{formatTime(m.at,locale)}</time>
+            <header><strong>{labelFor(m.actorId) || t('Project member','项目成员')}</strong>{agent && <small>{mine ? t('Your agent','你的 Agent') : 'Agent'}</small>}<time dateTime={m.at}>{formatTime(m.at,locale)}</time>
               <button type="button" className="room-create-task" title={createTaskLabel} aria-label={createTaskLabel} onClick={() => open({type:'task',sourceMessageId:m.id})}><ListPlus size={15}/></button>
             </header>
             <div className="message-bubble">
-              {parent && <span className="room-quote">{members.get(parent.actorId)?.name || t('Project member','项目成员')} · {parent.text}</span>}
-              <p>{m.targetId && <b>@{members.get(m.targetId)?.name} </b>}{m.text}</p>
+              {parent && <span className="room-quote">{labelFor(parent.actorId) || t('Project member','项目成员')} · {parent.text}</span>}
+              <p>{m.targetId && <b>@{labelFor(m.targetId)} </b>}{m.text}</p>
             </div>
             {deliveryLabel && <small className="room-status">{run?.error ? localizeError(run.error,locale) : t(...deliveryLabel)}</small>}
           </div>
@@ -130,7 +129,7 @@ export function ProjectRoom({ project, me, runAction, open }) {
       <div className="room-controls">
         {agents.length ? <label className="room-target"><AtSign size={15}/><select aria-label={t('Mention an agent','群内唤醒 Agent')} disabled={sending}
           value={draft.targetId} onChange={e=>edit({targetId:e.target.value})}><option value="">{t('Select agent','选择 Agent')}</option>
-          {agents.map(a=><option key={a.id} value={a.id} disabled={!allowed(a)}>{a.name}{!allowed(a) ? t(' · Restricted',' · 需授权') : !a.online ? t(' · Offline',' · 离线') : ''}</option>)}</select><ChevronDown size={12}/></label> : <span/>}
+          {agents.map(a=><option key={a.id} value={a.id} disabled={!allowed(a)}>{labelFor(a.id)}{!allowed(a) ? t(' · Restricted',' · 需授权') : !a.online ? t(' · Offline',' · 离线') : ''}</option>)}</select><ChevronDown size={12}/></label> : <span/>}
         <button className="button primary" disabled={sending || !draft.text.trim()}><ArrowUp size={15}/>{t('Send','发送')}</button>
       </div>
     </form>
