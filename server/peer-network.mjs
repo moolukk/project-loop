@@ -119,7 +119,13 @@ export function peerNetwork(store, options = {}) {
     networks.set(projectId, { swarm, online });
     swarm.on('connection', stream => session(stream, { store, room, projectId, device, online, tickMs: options.tickMs || 500 }));
     const topic = createHash('sha256').update('project-loop/group/v1/' + projectId + '/' + room.key).digest();
-    swarm.join(topic);
+    const discovery = swarm.join(topic);
+    // Simultaneous joiners can finish their first lookup before either announcement is visible.
+    void discovery.flushed().then(() => {
+      if (!swarm.destroyed) return discovery.refresh();
+    }).catch(error => {
+      if (!swarm.destroyed) console.warn('Project room discovery refresh failed:', error.message);
+    });
   }
   return {
     start,
