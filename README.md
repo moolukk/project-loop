@@ -6,7 +6,7 @@ Bring a coding conversation into your team's project room. A teammate can @ your
 
 ![A project room showing a teammate addressing Codex and Antigravity and each agent replying](docs/images/project-room.png)
 
-*Example conversation in the running workbench, using sample messages. The interface is currently in Chinese.*
+*Example conversation in the running workbench, using sample messages. Your messages and your agents’ replies appear on the right. The interface is currently in Chinese.*
 
 ## Try it locally
 

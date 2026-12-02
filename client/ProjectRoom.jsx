@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, AtSign, ChevronDown, Code2, Link2, UserPlus } from 'lucide-react';
+import { ArrowUp, AtSign, ChevronDown, Code2 } from 'lucide-react';
 import './project-room.css';
 
 const time = new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 const waiting = { queued:'等待回复', running:'正在回复', failed:'回复失败', cancelled:'请求已取消', pending:'等待同步至对方设备', denied:'对方未授权' };
 const fresh = () => ({ text:'', targetId:'', clientId:crypto.randomUUID() });
 
-export function ProjectRoom({ project, me, runAction, open }) {
+export function ProjectRoom({ project, me, runAction }) {
   const storageKey = ['loop-room',project.id,me.id].join('/');
   const [draft, setDraft] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem(storageKey)) || fresh(); } catch { return fresh(); }
@@ -27,6 +27,15 @@ export function ProjectRoom({ project, me, runAction, open }) {
   useEffect(() => {
     if(log.current && atEnd.current) log.current.scrollTop = log.current.scrollHeight;
   },[messages.length]);
+
+  useEffect(() => {
+    const element = log.current;
+    const observer = new ResizeObserver(() => {
+      if (atEnd.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   function edit(changes) {
     setError('');
@@ -52,22 +61,25 @@ export function ProjectRoom({ project, me, runAction, open }) {
     } finally { setSending(false); }
   }
   return <section className="project-room">
-    <header className="room-heading"><div><p>{project.name}{project.peerRoom && ' · ' + (project.peerRoom.paused ? '本机已暂停同步' : project.peerRoom.connected ? '已连接 ' + project.peerRoom.connected + ' 台队友设备' : '等待队友设备连接')}</p><h1>群会话</h1></div>
-      <div className="room-actions">{project.ownerId === me.id && <button className="button" onClick={()=>open({type:'invite'})}><Link2 size={15}/>邀请队友</button>}
-      <button className="button" onClick={()=>open({type:'agent'})}><UserPlus size={15}/>拉入 Agent</button></div></header>
+    <header className="room-heading"><h1>群会话</h1></header>
     <div ref={log} className="room-log" role="log" aria-label="群消息记录" aria-live="polite" onScroll={e=>{
       const el=e.currentTarget; atEnd.current=el.scrollHeight-el.scrollTop-el.clientHeight<40;
     }}>
       {!messages.length && <p className="room-empty">还没有群消息</p>}
       {messages.map(m=>{
         const author=members.get(m.actorId), agent=author?.kind==='agent', run=runs.get(m.runId);
+        const mine = m.actorId === me.id || (agent && author.ownerId === me.id);
         const parent=byId.get(m.replyTo);
-        return <article className="room-message" key={m.id}>
+        return <article className="room-message" data-side={mine ? 'mine' : 'theirs'} data-author={agent ? 'agent' : 'human'} key={m.id}>
           <span className={'avatar sm '+(agent?'agent':'human')} aria-hidden="true">{agent?<Code2 size={15}/>:Array.from(author?.name||'人')[0]}</span>
-          <div><header><strong>{author?.name || '项目成员'}</strong>{agent && <small>Agent</small>}<time dateTime={m.at}>{time.format(new Date(m.at))}</time></header>
-            {parent && <span className="room-quote">{members.get(parent.actorId)?.name} · {parent.text}</span>}
-            <p>{m.targetId && <b>@{members.get(m.targetId)?.name} </b>}{m.text}</p>
-            {waiting[run?.status || m.delivery] && <small className="room-status">{run?.error || waiting[run?.status || m.delivery]}</small>}</div>
+          <div className="message-body">
+            <header><strong>{author?.name || '项目成员'}</strong>{agent && <small>{mine ? '你的 Agent' : 'Agent'}</small>}<time dateTime={m.at}>{time.format(new Date(m.at))}</time></header>
+            <div className="message-bubble">
+              {parent && <span className="room-quote">{members.get(parent.actorId)?.name || '项目成员'} · {parent.text}</span>}
+              <p>{m.targetId && <b>@{members.get(m.targetId)?.name} </b>}{m.text}</p>
+            </div>
+            {waiting[run?.status || m.delivery] && <small className="room-status">{run?.error || waiting[run?.status || m.delivery]}</small>}
+          </div>
         </article>;
       })}
     </div>

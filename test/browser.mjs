@@ -19,6 +19,17 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 const dialog = page => page.getByRole('dialog');
 const headed = (page, name) => page.getByRole('heading', { name, exact: true }).waitFor();
 
+async function checkMessageSide(page, text, side) {
+  const bubble = page.getByRole('log').locator('.message-bubble').filter({has: page.getByText(text, {exact:true})});
+  await bubble.waitFor();
+  const actual = await bubble.evaluate(el => {
+    const room = el.closest('[role="log"]').getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return box.left - room.left < room.right - box.right ? 'left' : 'right';
+  });
+  assert.equal(actual, side, text);
+}
+
 async function signIn(page, name) {
   await page.locator('#demo-name').fill(name);
   await page.getByRole('checkbox').uncheck();
@@ -53,11 +64,16 @@ try {
   await headed(writer, '群会话');
   await writer.getByLabel('群消息', {exact:true}).fill('大家好，我来整理离线访谈。');
   await button(writer,'发送').click();
-  await button(lead,'群会话').click();
+  await button(lead,'项目概览').click();
+  await button(lead,'进入群会话').click();
   await lead.getByRole('log').getByText('大家好，我来整理离线访谈。').waitFor();
   await lead.getByLabel('群消息',{exact:true}).fill('收到，访谈材料可以放到任务里。');
   await button(lead,'发送').click();
   await writer.getByRole('log').getByText('收到，访谈材料可以放到任务里。').waitFor();
+  for (const [page, mine, theirs] of [[lead, '收到，访谈材料可以放到任务里。', '大家好，我来整理离线访谈。'], [writer, '大家好，我来整理离线访谈。', '收到，访谈材料可以放到任务里。']]) {
+    await checkMessageSide(page, mine, 'right');
+    await checkMessageSide(page, theirs, 'left');
+  }
   await writer.reload();
   await headed(writer, '群会话');
   await writer.getByRole('log').getByText('大家好，我来整理离线访谈。').waitFor();
@@ -101,7 +117,11 @@ try {
   await button(dialog(lead), '生成配对指令').click();
   const command = await dialog(lead).locator('.terminal-code').innerText();
   const token = command.match(/LOOP_BRIDGE_TOKEN=([\w-]+)/)[1];
-  await hub.worker(token, 'heartbeat');
+  await hub.worker(token, 'heartbeat', {candidates: [{id: crypto.randomUUID(), title: '已有的 Codex 会话'}]});
+  await dialog(lead).getByLabel('本地会话').waitFor();
+  assert.equal(await dialog(lead).getByLabel('会话来源').inputValue(), 'existing');
+  assert.ok(await button(dialog(lead), '加入项目').isDisabled());
+  await dialog(lead).getByLabel('会话来源').selectOption('new');
   await dialog(lead).getByLabel('Agent 名称').fill('质检员');
   await button(dialog(lead), '加入项目').click();
   await button(lead, '展开项目成员').click();
@@ -119,6 +139,8 @@ try {
   await hub.worker(token,'finish',{runId:roomJob.runId,lease:roomJob.lease,summary:'访谈材料将放在任务里。'});
   await button(lead,'群会话').click();
   await lead.getByRole('log').getByText('访谈材料将放在任务里。',{exact:true}).waitFor();
+  await checkMessageSide(lead, '访谈材料将放在任务里。', 'right');
+  await checkMessageSide(writer, '访谈材料将放在任务里。', 'left');
   await writer.goto(taskUrl);
   await writer.getByLabel('选择请求对象').selectOption({ label: '唤醒 质检员' });
   await writer.getByLabel('引用交付物').selectOption({ index: 1 });
@@ -173,6 +195,8 @@ try {
   await button(remote, '发送').click();
   await lead.getByRole('log').getByText('我从自己的工作台进群了。').waitFor();
   await remote.getByRole('log').getByText('大家好，我来整理离线访谈。').waitFor();
+  await checkMessageSide(remote, '我从自己的工作台进群了。', 'right');
+  await checkMessageSide(remote, '访谈材料将放在任务里。', 'left');
   assert.ok(await remote.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   console.log('Browser passed: two separate participants, invite, task ownership, shared sources, refresh and draft recovery, wake grant, human review, narrow screen.');

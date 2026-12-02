@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { ArrowUpRight, Check, Circle, CircleDashed, CircleDot, Clock3, FileText, Plus } from 'lucide-react';
-import { ProjectThreads } from './ProjectThreads.jsx';
 
 export function taskPhase(project, task) {
   if (task.status === 'done') return '已验收';
@@ -14,34 +13,35 @@ export function taskPhase(project, task) {
 const stateIcons = { 已验收: Check, 待接手: CircleDashed, 待验收: CircleDot, 等待执行: Clock3 };
 const date = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' });
 
-export function Overview({ project, me, open, selectTask, who }) {
+export function Overview({ project, me, open, selectTask, who, enterRoom }) {
   const [filter, setFilter] = useState('全部');
   const deliveries = project.artifacts.filter(item => item.purpose !== 'reference');
   const latestDelivery = new Map(deliveries.map(item => [item.taskId, item]));
   const rows = project.tasks.map(task => ({ task, phase: taskPhase(project, task) }));
   const visible = rows.filter(({task, phase}) => filter === '全部' ||
     (filter === '我负责' && task.assigneeId === me.id) || filter === phase);
-  const humans = project.members.filter(member => member.kind === 'human').length;
-  const agents = project.members.length - humans;
+  const latest = project.roomMessages?.at(-1);
+  const question = latest?.replyTo && project.roomMessages.find(m => m.id === latest.replyTo);
   const authorKinds = new Map(project.members.map(member => [member.id, member.kind]));
   const byTask = new Map(project.tasks.map(task => [task.id, task.title]));
 
   return <section className="project-desk">
-    <header className="desk-intro">
-      <div className="intro-copy">
-        <h1>{project.name}</h1>
-        {project.description && <p className="project-goal">{project.description}</p>}
-      </div>
-      <figure className="collaboration-print">
-        <ProjectThreads seed={project.id} humans={humans} agents={agents}/>
-      </figure>
-    </header>
-    <div className="desk-columns">
+    <section className="room-entry" aria-label="项目群会话">
+      <div className="room-entry-line"><h2>群会话</h2>
+        <button onClick={enterRoom}>进入群会话 <ArrowUpRight size={18}/></button></div>
+      {latest ? <div className="room-preview">
+        {question && <div className="preview-question">{who(question.actorId)} <b>@{who(latest.actorId)}</b> {question.text}</div>}
+        <div className="preview-byline"><strong>{who(latest.actorId)}</strong>
+          <time dateTime={latest.at}>{date.format(new Date(latest.at))}</time></div>
+        <p>{latest.targetId && <b>@{who(latest.targetId)} </b>}{latest.text}</p>
+      </div> : <p className="room-preview-empty">还没有群消息</p>}
+    </section>
+    <div className={rows.length ? "desk-columns" : "desk-columns no-tasks"}>
       <section className="task-index" aria-labelledby="tasks-title">
-        <div className="section-line"><h2 id="tasks-title">任务</h2>
+        <div className="section-line"><h2 id="tasks-title">任务 <small>本机</small></h2>
           <button className="add-task" onClick={() => open({ type: 'task' })}><Plus size={16}/>新建任务</button></div>
-        <div className="task-filters" role="group" aria-label="筛选任务">{['全部','我负责','待验收'].map(label =>
-          <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label}</button>)}</div>
+        {rows.length > 0 && <div className="task-filters" role="group" aria-label="筛选任务">{['全部','我负责','待验收'].map(label =>
+          <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label}</button>)}</div>}
         {visible.length ? <ul className="task-list">{visible.map(({ task, phase }) => {
           const Mark = stateIcons[phase] || Circle;
           let attribution = '尚未认领';
@@ -52,10 +52,10 @@ export function Overview({ project, me, open, selectTask, who }) {
             <span className="task-sign" data-phase={phase}><Mark size={17} strokeWidth={1.8}/></span>
             <span className="task-copy"><strong>{task.title}</strong><small id={task.id + '-owner'}>{attribution}</small></span>
             <span className="task-phase" id={task.id + '-phase'} data-phase={phase}>{phase}</span></button></li>;
-        })}</ul> : <p className="desk-empty">{rows.length ? '当前筛选下没有任务。' : '写下第一项任务和它的验收要求。'}</p>}
+        })}</ul> : <p className="desk-empty">{rows.length ? '当前筛选下没有任务。' : '还没有任务'}</p>}
       </section>
-      <section className="document-index" aria-labelledby="documents-title">
-        <div className="section-line"><h2 id="documents-title">最近交付</h2></div>
+      {(rows.length > 0 || deliveries.length > 0) && <section className="document-index" aria-labelledby="documents-title">
+        <div className="section-line"><h2 id="documents-title">最近交付 <small>本机</small></h2></div>
         {deliveries.length ? <ul className="document-list">{deliveries.slice(-6).reverse().map(item =>
           <li key={item.id} data-author={authorKinds.get(item.actorId)}><div className="document-meta"><FileText size={14}/><span>{who(item.actorId)}</span>
             <span aria-hidden="true">·</span><time dateTime={item.createdAt}>{date.format(new Date(item.createdAt))}</time></div>
@@ -63,8 +63,8 @@ export function Overview({ project, me, open, selectTask, who }) {
               <strong>{item.title}</strong><ArrowUpRight size={16}/></button>
             <p className="document-excerpt">{item.content}</p>
             <button className="origin-link" onClick={() => selectTask(item.taskId)}>来源任务<span>{byTask.get(item.taskId)}</span></button>
-          </li>)}</ul> : <p className="desk-empty">成员提交的成果会显示在这里。</p>}
-      </section>
+          </li>)}</ul> : <p className="desk-empty">还没有交付物</p>}
+      </section>}
     </div>
   </section>;
 }

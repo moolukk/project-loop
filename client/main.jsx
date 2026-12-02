@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api, writeClipboard } from './api.js';
 import { Overview, taskPhase } from './Overview.jsx';
+import { ProjectIndex } from './ProjectIndex.jsx';
 import { ProjectRoom } from './ProjectRoom.jsx';
 import { DeskPreview } from './DeskPreview.jsx';
 import { Imprint, Wordmark } from './Imprint.jsx';
@@ -249,7 +250,7 @@ function Workbar({ project, me, view, setView, open }) {
   const pending = project?.requests.filter(request => request.targetId === me.id && !request.acknowledgedAt).length;
   return <header className="workbar"><div className="bar-inner">
     <button className="workspace-switch" aria-label="切换或创建项目" aria-haspopup="dialog" title="切换或创建项目" onClick={() => open({ type: 'projects' })}>
-      <i className="loop-mark" aria-hidden="true"/><strong>Project Loop</strong><ChevronDown size={14}/></button>
+      <Wordmark/><span className="switch-caption">切换项目 <ChevronDown size={13}/></span></button>
     {project && <nav className="work-nav" aria-label="项目导航">
       <button aria-current={view === 'overview' || view === 'task' ? 'page' : undefined} onClick={() => setView('overview')}>项目概览</button>
       <button aria-current={view === 'room' ? 'page' : undefined} onClick={() => setView('room')}>群会话</button>
@@ -291,7 +292,7 @@ function People({ project, me, open, selectTask, runAction }) {
 
 function Activity({ project, selectTask }) {
   return <section className="overview">
-    <div className="eyebrow"><Radio size={15} /> {project.name}</div><h1>活动记录</h1>
+    <h1>活动记录</h1>
     {!project.events.length && <p className="muted">项目还没有活动。</p>}
     <div className="activity-list">{project.events.toReversed().map(event => <article key={event.id}>
       <Avatar participant={member(project, event.actorId)} small /><div><span><strong>{name(project, event.actorId)}</strong> {eventLabels[event.type]}{event.targetId && ` · ${name(project, event.targetId)}`}</span>
@@ -357,25 +358,27 @@ function AgentDialog({ project, runAction, close, notify }) {
   const [command, setCommand] = useState('');
   const [pending, setPending] = useState(false);
   const [threadId, setThreadId] = useState('');
-  const [mode, setMode] = useState('new');
+  const [mode, setMode] = useState('auto');
   const bridges = project.bridges.filter(item => (item.provider || 'codex') === provider);
   const bridge = bridges.find(item => item.id === bridgeId) || bridges.find(item => item.online) || bridges[0];
   const desktop = provider === 'antigravity';
-  const existing = desktop || mode === 'existing';
+  const source = mode === 'auto' ? (bridge?.candidates.length ? 'existing' : 'new') : mode;
+  const existing = desktop || source === 'existing';
   const validPin = !pinnedId || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pinnedId);
-  const choose = event => { setBridgeId(event.target.value); setThreadId(''); };
+  const choose = event => { setBridgeId(event.target.value); setThreadId(''); setCommand(''); setMode('auto'); };
   const execute = async fn => {
     setPending(true);
     try { await fn(); } finally { setPending(false); }
   };
   return <div className="dialog-form">
     <label>Agent 工具<select value={provider} onChange={e => {
-      setProvider(e.target.value); setBridgeId(''); setThreadId(''); setCommand(''); setMode('new');
+      setProvider(e.target.value); setBridgeId(''); setThreadId(''); setCommand(''); setMode('auto');
     }}><option value="codex">Codex</option><option value="antigravity">Antigravity</option></select></label>
     {desktop && <label>指定 IDE 会话 ID（可选）<input value={pinnedId} onChange={e => { setPinnedId(e.target.value.trim()); setCommand(''); }}
       placeholder="无项目目录的会话请填写 ID" aria-invalid={!validPin}/></label>}
-    <div className="subsection">
-      <h3><Terminal size={16} /> 本地连接器</h3>
+    <details key={bridge?.online ? 'connected' : 'pairing'} open={!bridge?.online} className="bridge-settings">
+      <summary><Terminal size={16}/>{bridge?.online ? `已连接 · ${bridge.name}` : '连接本机'}<ChevronDown size={15}/></summary>
+      <div className="bridge-controls">
       {bridges.length > 0 && <label>连接器<select value={bridge?.id || ''} onChange={choose} aria-label="连接器">
         {!bridge && <option value="">选择连接器</option>}
         {bridges.map(item => <option key={item.id} value={item.id}>{item.name} · {item.online ? '在线' : item.lastSeen ? '离线' : '待连接'}</option>)}
@@ -390,12 +393,12 @@ function AgentDialog({ project, runAction, close, notify }) {
       })}>生成配对指令</Button>
       {command && <><p className="muted">在 Project Loop 仓库的终端运行，先把路径换成要分享的目录。</p>
         <pre className="terminal-code">{command}</pre><Button icon={Copy} onClick={() => notify(writeClipboard(command), '已复制配对指令')}>复制指令</Button></>}
-      {bridge?.online && <span className="tag green-tag"><span className="dot green" /> 本地已连接</span>}
       {bridge && <Button variant="quiet" disabled={pending} icon={X} onClick={() => execute(async () => {
         const result = await runAction(`bridges/${bridge.id}`, {});
         if (result) { setBridgeId(''); setThreadId(''); setCommand(''); }
       })}>{bridge.lastSeen ? '断开此连接器' : '撤销配对指令'}</Button>}
-    </div>
+      </div>
+    </details>
     {bridge?.online && <form className="dialog-form" onSubmit={event => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
@@ -404,12 +407,12 @@ function AgentDialog({ project, runAction, close, notify }) {
         if (ok) close();
       });
     }}>
-      <label>Agent 名称<input name="name" required maxLength={40} placeholder="例如，Scout" /></label>
-      {!desktop && <label>会话来源<select value={mode} onChange={event => setMode(event.target.value)}><option value="new">新建 Codex 会话</option><option value="existing">接入已有会话</option></select></label>}
+      {!desktop && <label>会话来源<select value={source} onChange={event => setMode(event.target.value)}><option value="new">新建 Codex 会话</option><option value="existing">接入已有会话</option></select></label>}
       {existing && <label>本地会话<select aria-label="本地会话" required value={threadId} onChange={event => setThreadId(event.target.value)}>
         <option value="">{bridge.candidates.length ? '选择一条会话' : '目录内没有可接入的会话'}</option>
         {bridge.candidates.map(item => <option key={item.id} value={item.id}>{item.title} · {clock(item.updatedAt)}</option>)}
       </select><small>仅选择可以在本项目继续使用的会话。运行结果会分享给项目成员。</small></label>}
+      <label>Agent 名称<input name="name" required maxLength={40} placeholder="队友在群里 @ 的名字" /></label>
       <Button icon={ArrowRight} variant="primary" disabled={pending || (existing && !threadId)}>加入项目</Button>
     </form>}
   </div>;
@@ -695,15 +698,16 @@ function Workspace() {
   </Modal>;
   return <div className="workspace">
     <Workbar project={current} me={me} view={view} setView={pane => showLocation(projectId, pane)} open={open}/>
-    <div className="work-column">
+    <div className={current ? "work-column desk-spread" : "work-column"}>
+      {current && <ProjectIndex project={current} me={me} open={open} overview={view === 'overview' && desk !== 'relay' && desk !== 'proof'}/>}
       <main className="work">
-        {current ? view === 'room' ? <ProjectRoom key={me.id+projectId} project={current} me={me} runAction={action} open={open}/> :
+        {current ? view === 'room' ? <ProjectRoom key={me.id+projectId} project={current} me={me} runAction={action}/> :
           view === 'activity' ? <Activity project={current} selectTask={selectTask} /> :
           view === 'task' && task ? <><div className="task-path"><button onClick={() => showLocation(projectId, 'overview')}><ArrowLeft size={14}/>{current.name}</button>
             <label>切换任务<ChevronDown size={13}/><select aria-label="切换任务" value={task.id} onChange={e => selectTask(e.target.value)}>{current.tasks.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label></div>
             <TaskView notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /></> :
           (desk === 'relay' || desk === 'proof') ? <DeskPreview key={projectId} mode={desk} project={current} who={id => name(current,id)} open={open} selectTask={selectTask}/> :
-          <Overview key={projectId} who={id => name(current, id)} me={me} project={current} open={open} selectTask={selectTask} /> :
+          <Overview enterRoom={() => showLocation(projectId, 'room')} key={projectId} who={id => name(current, id)} me={me} project={current} open={open} selectTask={selectTask} /> :
           <section className="overview empty-project"><Folder size={25} /><h1>{fetching || projectId ? '正在载入项目…' : '创建你的第一个项目'}</h1>
             {!fetching && !projectId && <><p className="muted">从一个清楚的项目目标开始，再邀请同事和 Agent 加入。</p><Button variant="primary" icon={Plus} onClick={() => open({ type: 'project' })}>创建项目</Button>{config.peerCapable && <Button icon={Link2} onClick={() => open({ type: 'join-device' })}>输入群码</Button>}</>}</section>}
       </main>
