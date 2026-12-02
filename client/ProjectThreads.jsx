@@ -36,10 +36,11 @@ const agentContour = contours(agentStroke);
 function draw(canvas, seed, humans, agents) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const scale = 2;
-  canvas.width = 500 * scale;
-  canvas.height = 218 * scale;
-  ctx.scale(scale, scale);
+  const pixels = Math.round(canvas.clientWidth * Math.min(devicePixelRatio || 1, 3));
+  if (!pixels) return;
+  canvas.width = pixels;
+  canvas.height = Math.round(pixels * 218 / 500);
+  ctx.scale(canvas.width / 500, canvas.height / 218);
   const colors = getComputedStyle(canvas);
   let hash = 5381;
   for (const ch of seed) hash = ((hash * 33) ^ ch.charCodeAt(0)) >>> 0;
@@ -49,7 +50,7 @@ function draw(canvas, seed, humans, agents) {
 
   function print(points, count, side, color) {
     if (!count) return;
-    const lines = 16 + Math.min(count, 10) * 2;
+    const lines = 3 + Math.min(count, 4);
     ctx.strokeStyle = color;
     for (let i = 0; i < lines; i++) {
       const strand = 2 * i / (lines-1) - 1;
@@ -62,7 +63,7 @@ function draw(canvas, seed, humans, agents) {
         const py = y + offset*ny + 12*(drift-.5)*Math.sin(Math.PI*t*2);
         if (t === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       }
-      ctx.lineWidth = i === 0 || i === lines-1 ? 1.9 : 1.35;
+      ctx.lineWidth = i === 0 || i === lines-1 ? 5.5 : 3.5;
       ctx.stroke();
     }
   }
@@ -75,9 +76,11 @@ export function ProjectThreads({ seed, humans, agents }) {
   useEffect(() => {
     const scheme = matchMedia('(prefers-color-scheme: dark)');
     const paint = () => draw(ref.current, seed, humans, agents);
+    const size = new ResizeObserver(paint);
+    size.observe(ref.current);
     paint();
     scheme.addEventListener('change', paint);
-    return () => scheme.removeEventListener('change', paint);
+    return () => { size.disconnect(); scheme.removeEventListener('change', paint); };
   }, [seed, humans, agents]);
   return <canvas className="project-threads" ref={ref} width="500" height="218" aria-hidden="true" />;
 }

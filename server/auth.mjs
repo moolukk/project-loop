@@ -74,7 +74,7 @@ export async function handleAuth({ req, res, url, path, body, send, store, confi
     const name = field(body.name, 40, '姓名');
     const person = establish(store, res, secure, state => {
       const person = identity(state, 'demo', id(), '', name);
-      demoWorkspace(state, person, body.sample === true);
+      demoWorkspace(state, person, body.sample === true, body.locale);
       return person;
     });
     return send(200, { person: publicPerson(person) });

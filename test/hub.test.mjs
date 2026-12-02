@@ -296,3 +296,30 @@ test('a room post stays in its project; a granted mention gets one attributed ro
   await owner.json(base + '/grants',{sourceId:teammatePerson.id,targetId:agent.id,allowed:false});
   assert.deepEqual(await hub.worker(pair.token,'claim'),{});
 });
+
+test('new demo seeds use the selected language and existing project copy stays intact', async t => {
+  const hub = await harness(); t.after(hub.close);
+  for (const [locale, expectedTask] of [[undefined, 'Design the first collaboration flow'], ['zh', '设计首次协作流程']]) {
+    const owner = hub.browser();
+    await owner.json('/auth/demo', {name:'Demo',sample:true,locale});
+    const [entry] = await owner.json('/api/projects');
+    const seeded = await owner.json('/api/projects/' + entry.id);
+    assert.equal(seeded.tasks[0].title, expectedTask);
+    assert.equal(seeded.runs[0].artifactId, seeded.artifacts[0].id);
+  }
+});
+
+test('a task can link back only to a message in the same project', async t => {
+  const hub = await harness(); t.after(hub.close);
+  const {owner, teammate, base} = await projectFixture(hub);
+  const source = await teammate.json(base + '/room', {text:'Keep the original requirement',clientId:crypto.randomUUID()});
+  const body = {title:'Implement the requirement',brief:'Review the project room message',sourceMessageId:source.id};
+  const created = await owner.json(base + '/tasks',body);
+  const current = await teammate.json(base);
+  assert.ok(created.sourceMessageId);
+  assert.equal(current.tasks.find(task => task.id === created.id).sourceMessageId,current.roomMessages[0].id);
+  const another = await owner.json('/api/projects',{name:'Unrelated'});
+  const otherBase = '/api/projects/' + another.id;
+  await owner.json(otherBase + '/tasks',body,400);
+  assert.equal((await owner.json(otherBase)).tasks.length,0);
+});

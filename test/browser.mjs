@@ -31,6 +31,10 @@ async function checkMessageSide(page, text, side) {
 }
 
 async function signIn(page, name) {
+  await button(page, '中文').waitFor();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  await button(page, '中文').click();
+  await button(page, 'English').waitFor();
   await page.locator('#demo-name').fill(name);
   await page.getByRole('checkbox').uncheck();
   await button(page, '进入演示').click();
@@ -152,6 +156,25 @@ try {
   assert.equal(job.materials.notes[0].text, '恢复网络后只提交一次。');
   await hub.worker(token, 'finish', {runId:job.runId, lease:job.lease, title:'离线草稿验收清单', summary:'补齐断网、重连两种场景。', content:'断网后记录三行，重启恢复原文。重连后重复点击，服务端仅接收一次。'});
   await button(lead, '项目概览').click();
+  const search = lead.getByRole('searchbox', {name:'搜索任务'});
+  await search.fill('LOOP-01');
+  await button(lead.locator('.task-list'), '制定离线草稿验收标准').waitFor();
+  await search.fill('no-match-task-name');
+  await lead.getByText('没有匹配的任务。').waitFor();
+  await search.fill('');
+  await button(lead, '运行记录').click();
+  const details = lead.getByRole('article', { name:'运行详情' });
+  await details.getByText('用这份访谈整理验收条件', {exact:true}).waitFor();
+  await button(details,'离线草稿验收清单').click();
+  await dialog(lead).getByText('断网后记录三行', {exact:false}).waitFor();
+  await button(dialog(lead),'关闭').click();
+  await button(lead,'English').click();
+  await lead.reload();
+  await lead.getByRole('article', {name:'Run details'}).getByText('用这份访谈整理验收条件', {exact:true}).waitFor();
+  await lead.getByRole('button', { name:'Changes', exact:true }).click();
+  await lead.getByRole('heading', {name:'Connect a working tree'}).waitFor();
+  await button(lead,'中文').click();
+  await button(lead,'任务').click();
   await button(lead, '待验收').click();
   await button(lead.locator('.task-list'), '制定离线草稿验收标准').waitFor();
   await button(lead, '离线草稿验收清单').click();
@@ -198,8 +221,22 @@ try {
   await checkMessageSide(remote, '我从自己的工作台进群了。', 'right');
   await checkMessageSide(remote, '访谈材料将放在任务里。', 'left');
   assert.ok(await remote.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const sourceRow = remote.getByRole('article').filter({has:remote.getByText('大家好，我来整理离线访谈。',{exact:true})});
+  await button(sourceRow,'从消息创建任务').click();
+  assert.equal(await dialog(remote).locator('[name=brief]').inputValue(),'大家好，我来整理离线访谈。');
+  await textForm(remote,{title:'整理离线访谈',acceptance:'一份可回查的访谈记录'},'创建任务');
+  await button(remote,'查看来源消息').click();
+  await sourceRow.waitFor();
+  await remote.waitForFunction(() => document.activeElement?.classList.contains('room-message'));
+  assert.equal(await sourceRow.evaluate(el => el === document.activeElement),true);
+  const linkedMessage = new URLSearchParams(new URL(remote.url()).hash.slice(1)).get('message');
+  assert.ok(linkedMessage);
+  await remote.reload();
+  await sourceRow.waitFor();
+  await remote.waitForFunction(() => document.activeElement?.classList.contains('room-message'));
+  assert.equal(await sourceRow.evaluate(el => el === document.activeElement),true);
   assert.deepEqual(errors, []);
-  console.log('Browser passed: two separate participants, invite, task ownership, shared sources, refresh and draft recovery, wake grant, human review, narrow screen.');
+  console.log('Browser passed: task search, language persistence, run inspection, message-to-task and exact source navigation, two separate participants, invite, task ownership, shared sources, refresh and draft recovery, wake grant, human review, narrow screen.');
 } finally {
   await browser.close();
   await Promise.all([hub.close(), remoteHub.close()]);

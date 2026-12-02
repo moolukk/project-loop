@@ -1,39 +1,84 @@
-import React from 'react';
-import { ArrowUpRight, Code2, Link2, Plus, Radio } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { ArrowUpRight, Bot, Check, ChevronDown, Circle, CircleDot, FolderTree, Link2, Plus, UserRound } from 'lucide-react';
+import { useLocale } from './i18n.jsx';
 import { ProjectThreads } from './ProjectThreads.jsx';
+import { phaseText, taskPhase } from './Overview.jsx';
+import './project-index.css';
 
-export function ProjectIndex({ project, me, open, overview }) {
+function Group({ label, count, children }) {
+  const [expanded, setExpanded] = useState(true);
+  const id = useId();
+  return <section className="explorer-group">
+    <button className="explorer-group-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+      <ChevronDown size={13}/><span>{label}</span><small>{count}</small>
+    </button>
+    <div id={id} className="explorer-items" hidden={!expanded}>{children}</div>
+  </section>;
+}
+
+export function ProjectIndex({ project, me, open, overview, selectTask, selectedTaskId }) {
+  const { t } = useLocale();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const treeId = useId();
   const people = project.members.filter(m => m.kind === 'human');
+  const memberNames = new Map(people.map(person => [person.id,person.name]));
   const agents = project.members.filter(m => m.kind === 'agent' && !m.disabled);
   const peer = project.peerRoom;
-  const sync = !peer ? '未开启跨设备同步' : peer.paused ? '本机已暂停同步' :
-    peer.connected ? `已连接 ${peer.connected} 台队友设备` : '等待队友设备连接';
+  const peerCount = peer?.connected;
+  const sync = !peer ? t('Local workspace','未开启跨设备同步') : peer.paused ? t('Sync paused','本机已暂停同步') :
+    peerCount ? t(`${peerCount} ${peerCount === 1 ? 'peer connected' : 'peers connected'}`,`已连接 ${peerCount} 台队友设备`) : t('Waiting for peers','等待队友设备连接');
   const Title = overview ? 'h1' : 'p';
-  const description = project.description;
-  return <aside className="project-index" data-overview={overview || undefined} aria-label="当前项目">
-    <div className="project-cover">
-      <Title className="cover-title">{project.name}</Title>
-      {description && (description.length > 95 || description.split('\n').length > 3
-        ? <details className="cover-description"><summary>项目说明</summary><p>{description}</p></details>
-        : <p className="cover-description">{description}</p>)}
+  function goToTask(id) {
+    selectTask(id);
+    setMobileOpen(false);
+  }
+  return <aside className="project-index project-explorer" aria-label={t('Current project','当前项目')} data-expanded={mobileOpen}>
+    <header className="explorer-identity">
+      <div className="explorer-project-name"><Title>{project.name}</Title><span className="explorer-sync" data-live={Boolean(peerCount && !peer?.paused)}><i/>{sync}</span></div>
       <ProjectThreads seed={project.id} humans={people.length} agents={agents.length}/>
-      <div className="cover-status"><Radio size={14}/>{sync}</div>
+    </header>
+    <div className="explorer-actions">
+      {project.ownerId === me.id && <button aria-label={t('Invite teammate','邀请队友')} title={t('Invite teammate','邀请队友')} onClick={() => open({type:'invite'})}><Link2 size={14}/>{t('Invite','邀请队友')}</button>}
+      <button onClick={() => open({type:'agent'})}><Plus size={14}/>{t('Connect agent','拉入 Agent')}</button>
     </div>
-    <div className="index-actions">
-      {project.ownerId === me.id && <button onClick={() => open({type:'invite'})}><Link2 size={16}/>邀请队友</button>}
-      <button onClick={() => open({type:'agent'})}><Plus size={16}/>拉入 Agent</button>
-    </div>
-    <div className="index-roster">
-      <button className="roster-heading" onClick={() => open({type:'people'})}>项目成员 <span>{people.length} 人 · {agents.length} Agent</span><ArrowUpRight size={14}/></button>
-      {people.slice(0,3).map(p => <button key={p.id} className="index-member" onClick={() => open({type:'member', memberId:p.id})}>
-        <span className="avatar sm human" aria-hidden="true">{Array.from(p.name)[0]}</span><strong>{p.name}</strong>
-        <small>{p.id === me.id ? '你' : p.peer ? '队友设备' : '成员'}</small>
-      </button>)}
-      {agents.slice(0,3).map(a => <button key={a.id} className="index-member" onClick={() => open({type:'member', memberId:a.id})}>
-        <span className="avatar sm agent" aria-hidden="true"><Code2 size={15}/></span><strong>{a.name}</strong>
-        <small>{a.example ? '示例' : !a.online ? '离线' : (a.ownerId === me.id || project.grants.some(g => g.sourceId === me.id && g.targetId === a.id)) ? '可唤醒' : '需授权'}</small>
-      </button>)}
-      {(people.length > 3 || agents.length > 3) && <button className="index-more" onClick={() => open({type:'people'})}>查看所有成员 <ArrowUpRight size={13}/></button>}
+    <button className="explorer-mobile-toggle" aria-expanded={mobileOpen} aria-controls={treeId} onClick={() => setMobileOpen(!mobileOpen)}>
+      <FolderTree size={14}/>{t('Project explorer','项目导航')}<ChevronDown size={14}/>
+    </button>
+    <div id={treeId} className="explorer-tree">
+      {project.description && <details className="explorer-description">
+        <summary>{t('Project brief','项目说明')}</summary><p>{project.description}</p>
+      </details>}
+      <Group label={t('Tasks','任务')} count={project.tasks.length}>
+        {project.tasks.map(task => {
+          const phase = taskPhase(project,task);
+          const Mark = task.status === 'done' ? Check : phase === '待接手' ? Circle : CircleDot;
+          return <button key={task.id} className="explorer-row" data-phase={phase} aria-current={selectedTaskId === task.id ? 'page' : undefined}
+            aria-label={t('Open task ' + task.title,'打开任务 ' + task.title)} title={task.title + ' · ' + phaseText(phase,t)} onClick={() => goToTask(task.id)}>
+            <Mark size={14}/><span>{task.title}</span>
+          </button>;
+        })}
+        {!project.tasks.length && <button className="explorer-row explorer-subaction" onClick={() => open({type:'task'})}><Plus size={13}/><span>{t('Add first task','添加首个任务')}</span></button>}
+      </Group>
+      <Group label={t('Agent sessions','Agent 会话')} count={agents.length}>
+        {agents.map(a => {
+          const canWake = a.ownerId === me.id || project.grants.some(g => g.sourceId === me.id && g.targetId === a.id);
+          const status = a.example ? t('Example','示例') : !a.online ? t('Offline','离线') : canWake ? t('Available','可唤醒') : t('Restricted','需授权');
+          const owner = a.ownerId === me.id ? t('You','你') : memberNames.get(a.ownerId);
+          const provider = a.provider === 'antigravity' ? 'Antigravity' : 'Codex';
+          return <button key={a.id} className="explorer-row" onClick={() => open({type:'member',memberId:a.id})}>
+            <Bot size={15}/><span className="explorer-agent" title={a.name}>{a.name}{!a.example &&
+              <span>{[provider,owner].filter(Boolean).join(' · ')}</span>}</span>
+            <small className="explorer-presence" data-live={Boolean(!a.example && a.online)}>{status}</small>
+          </button>;
+        })}
+        {!agents.length && <p className="explorer-empty">{t('No sessions connected','尚未连接会话')}</p>}
+      </Group>
+      <Group label={t('People','项目成员')} count={people.length}>
+        {people.map(p => <button key={p.id} className="explorer-row" onClick={() => open({type:'member',memberId:p.id})}>
+          <UserRound size={14}/><span title={p.name}>{p.name}</span>{p.id === me.id ? <small>{t('You','你')}</small> : p.peer ? <small>{t('Peer','队友设备')}</small> : null}
+        </button>)}
+      </Group>
+      <button className="explorer-directory" onClick={() => open({type:'people'})}>{t('Member settings','成员设置')}<ArrowUpRight size={13}/></button>
     </div>
   </aside>;
 }

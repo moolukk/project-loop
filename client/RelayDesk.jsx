@@ -1,12 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, Code2, Plus, UserRound } from 'lucide-react';
-import { taskPhase } from './Overview.jsx';
+import { phaseText, taskPhase } from './Overview.jsx';
+import { useLocale } from './i18n.jsx';
+import { localizeError } from './i18n-errors.js';
 
-const labels = { task: '建立任务', claimed: '接手任务', unclaimed: '释放任务', wake: '发起请求', running: '开始执行',
-  completed: '回传结果', failed: '执行失败', cancelled: '取消请求', delivered: '提交文稿', referenceAdded: '补充材料',
-  attention: '请求关注', acknowledged: '确认收到', accepted: '验收通过', reopened: '重新打开' };
+const labels = {
+  task: ['Task created','建立任务'], claimed: ['Claimed task','接手任务'], unclaimed: ['Released task','释放任务'],
+  wake: ['Requested a run','发起请求'], running: ['Started work','开始执行'], completed: ['Returned results','回传结果'],
+  failed: ['Run failed','执行失败'], cancelled: ['Cancelled request','取消请求'], delivered: ['Submitted work','提交文稿'],
+  referenceAdded: ['Added reference','补充材料'], attention: ['Requested attention','请求关注'],
+  acknowledged: ['Acknowledged','确认收到'], accepted: ['Accepted work','验收通过'], reopened: ['Reopened task','重新打开']
+};
 
-function taskSteps(project, task, who) {
+function taskSteps(project, task, who, t, locale) {
   const runs = new Map(project.runs.filter(r => r.taskId === task.id).map(r => [r.id, r]));
   const artifacts = new Map(project.artifacts.filter(a => a.taskId === task.id).map(a => [a.id, a]));
   const members = new Map(project.members.map(m => [m.id, m]));
@@ -17,21 +23,21 @@ function taskSteps(project, task, who) {
     const request = project.requests.find(r => r.id === e.requestId);
     let detail = '';
     if (e.type === 'task' || e.type === 'reopened') detail = task.brief;
-    else if (e.type === 'wake') detail = '交给 ' + who(e.targetId) + ' · ' + (run?.prompt || '');
-    else if (e.type === 'attention') detail = '请 ' + who(e.targetId) + ' 关注 · ' + (request?.prompt || '');
+    else if (e.type === 'wake') detail = t('Assigned to ' + who(e.targetId),'交给 ' + who(e.targetId)) + ' · ' + (run?.prompt || '');
+    else if (e.type === 'attention') detail = t('Requested attention from ' + who(e.targetId),'请 ' + who(e.targetId) + ' 关注') + ' · ' + (request?.prompt || '');
     else if (e.type === 'running') detail = run?.prompt || detail;
     else if (e.type === 'completed') detail = run?.summary || artifact?.title || detail;
-    else if (e.type === 'failed' || e.type === 'cancelled') detail = run?.error || detail;
+    else if (e.type === 'failed' || e.type === 'cancelled') detail = run?.error ? localizeError(run.error,locale) : detail;
     else if (artifact) detail = artifact.title;
     else if (e.type === 'accepted') detail = task.acceptance || detail;
-    return { id:e.id, actor:who(e.actorId), kind:members.get(e.actorId)?.kind, label:artifact && e.type === 'completed' ? '交回文稿' : labels[e.type], detail, artifact, at:e.at };
+    return { id:e.id, type:e.type, actor:who(e.actorId), kind:members.get(e.actorId)?.kind, label:artifact && e.type === 'completed' ? t('Returned document','交回文稿') : t(...labels[e.type]), detail, artifact, at:e.at };
   });
-  if (task.status === 'done' && task.reviewedBy && !steps.some(s => s.label === '验收通过')) {
-    steps.push({id:'review', actor:who(task.reviewedBy), kind:'human', label:'验收通过', detail:task.acceptance, at:task.reviewedAt});
+  if (task.status === 'done' && task.reviewedBy && !steps.some(s => s.type === 'accepted')) {
+    steps.push({id:'review', actor:who(task.reviewedBy), kind:'human', label:t(...labels.accepted), detail:task.acceptance, at:task.reviewedAt});
   }
   const phase = taskPhase(project, task);
-  if (phase === '待验收') steps.push({id:'pending-review', actor:'等待验收', kind:'pending', label:'', detail:task.acceptance});
-  else if (!steps.length) steps.push({id:'initial', actor:'任务', kind:'task', label:phase, detail:task.brief});
+  if (phase === '待验收') steps.push({id:'pending-review', actor:t('Awaiting review','等待验收'), kind:'pending', label:'', detail:task.acceptance});
+  else if (!steps.length) steps.push({id:'initial', actor:t('Task','任务'), kind:'task', label:phaseText(phase,t), detail:task.brief});
   return steps;
 }
 
@@ -90,7 +96,8 @@ function RelayRoute({ steps, selected, choose }) {
 }
 
 function TaskRecord({ project, task, who, open, selectTask }) {
-  const steps = taskSteps(project,task,who);
+  const { t,locale } = useLocale();
+  const steps = taskSteps(project,task,who,t,locale);
   const [pinnedEnd, setEnd] = useState(null);
   const end = pinnedEnd == null ? steps.length : Math.max(Math.min(3, steps.length),Math.min(steps.length,pinnedEnd));
   const page = steps.slice(Math.max(0,end-3),end);
@@ -102,8 +109,8 @@ function TaskRecord({ project, task, who, open, selectTask }) {
         <button className="plate-task-title" onClick={() => selectTask(task.id)}><h2>{task.title}</h2><ArrowUpRight size={22}/></button></div>
       <RelayRoute steps={page} selected={current.id} choose={pick}/>
       {steps.length > 3 && <footer className="route-pages"><div>
-        <button aria-label="看更早的步骤" disabled={end<=3} onClick={() => {setEnd(end-1);pick(null);}}><ArrowLeft size={15}/></button>
-        <button aria-label="看更新的步骤" disabled={end>=steps.length} onClick={() => {setEnd(end+1===steps.length ? null : end+1);pick(null);}}><ArrowRight size={15}/></button>
+        <button aria-label={t('Earlier steps','看更早的步骤')} disabled={end<=3} onClick={() => {setEnd(end-1);pick(null);}}><ArrowLeft size={15}/></button>
+        <button aria-label={t('Later steps','看更新的步骤')} disabled={end>=steps.length} onClick={() => {setEnd(end+1===steps.length ? null : end+1);pick(null);}}><ArrowRight size={15}/></button>
       </div></footer>}
     </div>
     {(current.artifact || current.detail) && <section className="relay-readout" aria-live="polite">
@@ -114,13 +121,14 @@ function TaskRecord({ project, task, who, open, selectTask }) {
 }
 
 export function RelayDesk({ project, who, open, selectTask }) {
+  const { t } = useLocale();
   const [picked,setTask] = useState('');
   const task = project.tasks.find(t => t.id === picked) || project.tasks.find(t => taskPhase(project,t) === '待验收') || project.tasks.find(t => t.status !== 'done') || project.tasks[0];
   return <div className="relay-layout"><aside className="relay-index">
-    <div className="index-heading"><h2>任务</h2>
-      <button title="新建任务" aria-label="新建任务" onClick={()=>open({type:'task'})}><Plus size={18}/></button></div>
+    <div className="index-heading"><h2>{t('Tasks','任务')}</h2>
+      <button title={t('New task','新建任务')} aria-label={t('New task','新建任务')} onClick={()=>open({type:'task'})}><Plus size={18}/></button></div>
     {project.tasks.map(item => <button key={item.id} className="index-item" aria-pressed={item.id === task?.id} onClick={()=>setTask(item.id)}>
       <strong>{item.title}</strong>{item.status === 'done' && <Check size={13}/>}</button>)}
   </aside>{task ? <TaskRecord key={task.id} project={project} task={task} who={who} open={open} selectTask={selectTask}/> :
-    <div className="relay-empty"><button className="ink-action" onClick={()=>open({type:'task'})}>新建任务 <Plus size={15}/></button></div>}</div>;
+    <div className="relay-empty"><button className="ink-action" onClick={()=>open({type:'task'})}>{t('New task','新建任务')} <Plus size={15}/></button></div>}</div>;
 }

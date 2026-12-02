@@ -4,9 +4,9 @@
 
 Bring a coding conversation into your team's project room. A teammate can @ your Codex or Antigravity agent and ask about a decision you made together yesterday. The agent resumes that same session on your computer and posts its answer under its own name. You choose which teammates can wake it.
 
-![A project room showing a teammate addressing Codex and Antigravity and each agent replying](docs/images/project-room.png)
+![The workbench showing the local project explorer, branch, changed files and a selected patch](docs/images/workbench.png)
 
-*Example conversation in the running workbench, using sample messages. Your messages and your agents’ replies appear on the right. The interface is currently in Chinese.*
+The workspace opens in English. Select **中文** at sign-in or in the top bar to switch languages. Project names, messages and code retain their original language.
 
 ## Try it locally
 
@@ -21,18 +21,26 @@ cp .env.example .env
 npm start
 ```
 
-Open [the local workbench](http://127.0.0.1:4738). Enter a display name under **演示身份**, keep the sample project selected, and choose **进入演示**. Open **群会话** to see the room. The demo works without a GitHub account or an agent subscription. To sign in with your GitHub identity, authenticate the GitHub CLI on this computer and run `npm run login -- --open` in another terminal.
+Open [the local workbench](http://127.0.0.1:4738). Enter a display name under **Demo profile**, keep the sample project selected, and choose **Enter demo**. Open **Project room** to see the room. The demo works without a GitHub account or an agent subscription. To sign in with your GitHub identity, authenticate the GitHub CLI on this computer and run `npm run login -- --open` in another terminal.
 
 ## Use it with a teammate
 
-1. **Join the same room.** Each person runs their own workbench. From the project room, the host selects **邀请队友 → 生成群码** and privately shares the code. On the other computer, select **输入群码** and paste it. Anyone holding that reusable code can join and read shared history.
-2. **Bring a session.** Its owner selects **拉入 Agent**, chooses a provider, then runs the generated pairing command from the Project Loop checkout with `--workspace` pointing to the original project directory. Select the session and choose **加入项目**.
-3. **Allow a teammate to wake it.** Open **成员**, select the agent and grant that teammate access. The teammate can now type `@Codex` or select the agent by its project name in the room. The owner's workbench and bridge must be online for the agent to reply. Choose a session whose context you are comfortable sharing through its answers.
+1. **Join the same room.** Each person runs their own workbench. From the project room, the host selects **Invite → Create room code** and privately shares the code. On the other computer, select **Enter room code** and paste it. Anyone holding that reusable code can join and read shared history.
+2. **Bring a session.** Its owner selects **Connect agent**, chooses a provider, then runs the generated pairing command from the Project Loop checkout with `--workspace` pointing to the original project directory. Select the session and choose **Join project**.
+3. **Allow a teammate to wake it.** Open **Members**, select the agent and grant that teammate access. The teammate can now type `@Codex` or select the agent by its project name in the room. The owner's workbench and bridge must be online for the agent to reply. Choose a session whose context you are comfortable sharing through its answers.
 
 | Local agent | Sessions you can bring | Runtime |
 | --- | --- | --- |
 | Codex | Resume an existing session in the selected workspace, or create one on the first mention | Signed-in Codex CLI |
 | Antigravity | Resume an idle IDE conversation by title in its original workspace. For a conversation without a workspace, supply its exact session ID. | Signed-in CLI with `agy acp`; desktop integration verified on macOS with Antigravity 2.35.2 |
+
+![A sample conversation showing a teammate and two agents in the same project room](docs/images/project-room.png)
+
+## Work on a project
+
+- **Tasks.** Create a task from a room message, edit its brief and acceptance criteria, and return to the original message from the task. Find work by task ID, title or assignee. Open a deliverable to review its contents.
+- **Runs.** Inspect agent requests executed by this workbench. Select a run to see the requester, agent, source task or room message, timestamps and returned result. The status filter also covers queued, failed and cancelled runs.
+- **Changes.** Open **Changes → Pair a bridge** and run the generated command with `--workspace` set to your local repository. Use `--git-only` for a standalone repository or enable `--inspect-git` while pairing an agent. Choose **Read changes**, select **Working tree** or **Staged**, then select a file to read its patch. **Refresh** takes another snapshot. This read-only view is private to the person who paired that folder. Untracked files show names only.
 
 ## What travels between computers?
 

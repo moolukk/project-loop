@@ -188,30 +188,31 @@ export function finishRun(project, run, result) {
   }
 }
 
-export function demoWorkspace(state, person, withSample) {
+export function demoWorkspace(state, person, withSample, locale = 'en') {
   if (!withSample) return;
-  const project = makeProject(person.id, 'Launch Studio', '把产品邀请和首次协作做成一条可以交付的体验。');
+  const copy = (en, zh) => locale === 'zh' ? zh : en;
+  const project = makeProject(person.id, 'Launch Studio', copy('Build and test the experience from accepting an invite to delivering the first task.', '把产品邀请和首次协作做成一条可以交付的体验。'));
   state.projects[project.id] = project;
   const agent = {
     id: id(), kind: 'agent', name: 'Scout', ownerId: person.id, bridgeId: null,
     threadId: null, example: true,
   };
   project.members.push(agent);
-  const welcome = makeTask(project, person.id, '设计首次协作流程',
-    '让被邀请的成员看懂项目目标，并在第一分钟找到自己能接手的事。',
-    '能从邀请进入项目、认领一个任务，并看到 Agent 的结果回到原任务。');
-  const run = wake(project, person.id, agent.id, welcome.id, '整理邀请后的三个关键动作。').run;
+  const welcome = makeTask(project, person.id, copy('Design the first collaboration flow', '设计首次协作流程'),
+    copy('Help an invited teammate understand the project and find a task they can take in the first minute.', '让被邀请的成员看懂项目目标，并在第一分钟找到自己能接手的事。'),
+    copy('Join from an invitation, claim a task and see an agent deliver its result to the same task.', '能从邀请进入项目、认领一个任务，并看到 Agent 的结果回到原任务。'));
+  const run = wake(project, person.id, agent.id, welcome.id, copy('Map the first three actions after accepting an invitation.', '整理邀请后的三个关键动作。')).run;
   run.startedAt = now();
   finishRun(project, run, {
-    summary: '整理了加入项目后进入第一项任务的路径，待项目成员审阅。',
-    title: '首次协作流程草案',
-    content: '1. 欢迎页交代项目目标、邀请人和工作范围。\n2. 进项目后打开推荐任务，看到目标、验收和参与人。\n3. 成员可以接手任务，也可以请求已授权的 Agent，结果直接回到任务。',
+    summary: copy('Mapped the path from joining the project to taking on a first task. Ready for team review.', '整理了加入项目后进入第一项任务的路径，待项目成员审阅。'),
+    title: copy('First collaboration flow', '首次协作流程草案'),
+    content: copy('1. Show the goal, inviter and scope on entry.\n2. Open the first task with its brief, acceptance criteria and collaborators.\n3. Let the member claim the task or request an authorized agent and review the result in place.', '1. 欢迎页交代项目目标、邀请人和工作范围。\n2. 进项目后打开推荐任务，看到目标、验收和参与人。\n3. 成员可以接手任务，也可以请求已授权的 Agent，结果直接回到任务。'),
   });
-  makeTask(project, person.id, '定义交付物的验收规则',
-    '明确什么时候一个 Agent 结果可以作为项目交付物。',
-    '每个产物都能查到来源任务、作者和生成记录。');
-  const followUp = makeTask(project, person.id, '整理发布前的检查项',
-    '确认登录、邀请和断线提示在发布前可独立验证。', '检查表覆盖主流程和常见失败。');
+  makeTask(project, person.id, copy('Define acceptance criteria for deliverables', '定义交付物的验收规则'),
+    copy('Define when the team can accept an agent result as a deliverable.', '明确什么时候一个 Agent 结果可以作为项目交付物。'),
+    copy('Trace each output back to its task, author and run.', '每个产物都能查到来源任务、作者和生成记录。'));
+  const followUp = makeTask(project, person.id, copy('Prepare the release checklist', '整理发布前的检查项'),
+    copy('Check sign-in, invitations and disconnect handling before release.', '确认登录、邀请和断线提示在发布前可独立验证。'), copy('Cover the main path and common failures.', '检查表覆盖主流程和常见失败。'));
   followUp.status = 'done';
   followUp.reviewedBy = person.id;
   followUp.reviewedAt = now();
