@@ -1,6 +1,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import Hyperswarm from 'hyperswarm';
+import DHT from 'hyperdht';
+import { isTeamEndpoint } from './discovery-address.mjs';
 import { importMessage, importRoster, localMessage, localRoster } from './peer-room.mjs';
 
 const frameLimit = 512 * 1024;
@@ -139,13 +141,22 @@ function session(stream, { projectId, room, store, device, online, tickMs }) {
 }
 
 export function peerNetwork(store, options = {}) {
-  const networks = new Map();
+  const networks = new Map(), closing = new Map();
+  let closed = false;
   function start(projectId) {
-    if (networks.has(projectId)) return;
+    if (closed || networks.has(projectId)) return;
+    if (closing.has(projectId)) {
+      void closing.get(projectId).then(() => start(projectId)).catch(() => {});
+      return;
+    }
     const room = store.read(s => s.peerRooms?.[projectId]);
     if (!room || room.paused) return;
     const seed = Buffer.from(room.seed, 'base64url');
-    const swarm = new Hyperswarm({ seed, maxPeers: 32, bootstrap: options.bootstrap });
+    const bootstrap = room.discoveryAddress ? [room.discoveryAddress] : options.bootstrap;
+    // A team-selected private network is directly routed. Public discovery keeps NAT detection.
+    const isTeamNetwork = bootstrap?.length && bootstrap.every(address => typeof address === 'string' && isTeamEndpoint(address));
+    const dht = isTeamNetwork ? new DHT({ bootstrap, ephemeral:true, firewalled:false }) : undefined;
+    const swarm = new Hyperswarm({ seed, maxPeers: 32, bootstrap, dht });
     const device = Buffer.from(swarm.keyPair.publicKey).toString('base64url');
     const online = new Map();
     swarm.on('connection', stream => session(stream, { store, room, projectId, device, online, tickMs: options.tickMs || 500 }));
@@ -158,6 +169,15 @@ export function peerNetwork(store, options = {}) {
     }).catch(error => {
       if (!swarm.destroyed) console.warn('Project room discovery refresh failed:', error.message);
     });
+  }
+  function stop(id) {
+    if (closing.has(id)) return closing.get(id);
+    const entry = networks.get(id);
+    if (!entry) return Promise.resolve();
+    networks.delete(id);
+    const done = entry.swarm.destroy().finally(() => closing.delete(id));
+    closing.set(id, done);
+    return done;
   }
   return {
     start,
@@ -178,11 +198,11 @@ export function peerNetwork(store, options = {}) {
         ({ id, ...await check() }))) : [];
       return { state, devices, checkedAt: new Date().toISOString() };
     },
-    async stop(id) {
-      const entry = networks.get(id);
-      networks.delete(id);
-      if (entry) await entry.swarm.destroy();
+    stop,
+    async reconfigure(id) { await stop(id); start(id); },
+    async close() {
+      closed = true;
+      await Promise.all([...new Set([...networks.keys(), ...closing.keys()])].map(stop));
     },
-    async close() { await Promise.all([...networks.keys()].map(id => this.stop(id))); },
   };
 }

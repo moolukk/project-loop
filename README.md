@@ -48,7 +48,7 @@ Open [the local workbench](http://127.0.0.1:4738). Enter a display name under **
 
 With each teammate on their intended network, open **Project room → Check connection**. A named reply and round-trip time verify that the remote workbench answered this check. Then trade a short message and ask an agent to recall a harmless fact from its original session.
 
-If public discovery fails and both machines can reach each other over a LAN or a private VPN, run `npm run discovery -- --host <private-IPv4>` on one machine. On each workbench put the printed `LOOP_PEER_BOOTSTRAP=…` line in `.env`, restart `npm start` and reuse the same room code. The helper binds UDP ports 49751–49753 on the selected private interface. The web UI continues to listen on loopback. [Two-device rehearsal (中文)](docs/team-rehearsal.zh-CN.md)
+If public discovery fails and both machines can reach each other over a LAN or a private VPN, run `npm run discovery -- --host <private-IPv4>` on one machine. On each device open **Project room → Network settings**, paste the printed `IP:port` in **Team discovery address**, and save. The setting applies immediately to that room. Choose **Restore default** to undo it. The helper binds UDP ports 49751–49753 on the selected private interface. The web UI continues to listen on loopback. [Two-device rehearsal (中文)](docs/team-rehearsal.zh-CN.md)
 
 ## What travels between computers?
 

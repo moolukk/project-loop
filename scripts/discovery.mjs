@@ -1,15 +1,10 @@
-import { isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import DHT from 'hyperdht';
+import { isPrivateAddress } from '../server/discovery-address.mjs';
 
-export function isPrivateAddress(address) {
-  if (!isIPv4(address)) return false;
-  const [a,b] = address.split('.').map(Number);
-  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
-}
+export { isPrivateAddress };
 
 export async function startDiscovery(host, port = 49751) {
   if (!isPrivateAddress(host)) throw Error('Choose a LAN, private VPN or loopback IPv4 address.');
@@ -20,8 +15,9 @@ export async function startDiscovery(host, port = 49751) {
   try {
     // Peers need persistent routing nodes in addition to the initial bootstrap contact.
     for (let offset = 0; offset < 3; offset++) {
-      const node = new DHT({ host, port:port + offset, anyPort:false, bootstrap:offset ? [endpoint] : [],
-        ephemeral:false, firewalled:false });
+      const node = offset === 0
+        ? DHT.bootstrapper(port, host, {host})
+        : new DHT({host, port:port + offset, anyPort:false, bootstrap:[endpoint], ephemeral:false, firewalled:false});
       nodes.push(node);
       await node.fullyBootstrapped();
       if (node.address().host !== host || node.address().port !== port + offset) {
@@ -45,10 +41,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       const port = Number(values.port ?? 49751);
       const service = await startDiscovery(values.host, port);
       console.log('Team discovery is ready on ' + values.host + ', UDP ' + port + '–' + (port + 2) + '.');
-      console.log('On each workbench set this in .env and restart the workbench:');
-      console.log('LOOP_PEER_BOOTSTRAP=' + service.endpoint);
+      console.log('On both workbenches open Project room → Network settings → Team discovery address:');
+      console.log(service.endpoint);
       process.once('SIGINT', service.close);
       process.once('SIGTERM', service.close);
     }
-  } catch (error) { console.error('Team discovery: ' + error.message); process.exitCode = 1; }
+  } catch (error) {
+    const message = error.code === 'EADDRINUSE'
+      ? 'A discovery port is in use. Choose another three-port range with --port <start>.'
+      : error.message;
+    process.stderr.write('Team discovery: ' + message + '\n', () => process.exit(1));
+  }
 }

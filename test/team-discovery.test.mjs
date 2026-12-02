@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createSocket } from 'node:dgram';
 import { randomInt, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -21,8 +22,7 @@ async function until(read) {
   throw Error('Timed out waiting for a local workbench.');
 }
 
-async function device(t, directory, bootstrap) {
-  const port = randomInt(22000,38000);
+async function device(t, directory, bootstrap, port) {
   const origin = 'http://127.0.0.1:' + port;
   const store = join(directory, randomUUID()+'.json');
   const child = spawn(process.execPath, ['server/index.mjs'], {
@@ -60,7 +60,8 @@ test('two independent server processes exchange messages through the team discov
   const port = randomInt(39000,47000);
   const service = await startDiscovery('127.0.0.1',port);
   t.after(service.close);
-  const [a,b] = await Promise.all([device(t,dir,service.endpoint),device(t,dir,service.endpoint)]);
+  const httpPort = randomInt(22000,38000);
+  const [a,b] = await Promise.all([device(t,dir,service.endpoint,httpPort),device(t,dir,service.endpoint,httpPort+1)]);
   await Promise.all([a.request('/auth/demo',{name:'Host'}),b.request('/auth/demo',{name:'Guest'})]);
   const {id} = await a.request('/api/projects',{name:'Offline practice'});
   const base = '/api/projects/' + id;
@@ -76,4 +77,21 @@ test('two independent server processes exchange messages through the team discov
     const state = JSON.parse(await readFile(device.store,'utf8'));
     assert.equal(state.projects[id].roomMessages.length,2);
   }
+});
+
+
+test('the discovery command exits promptly when a requested port is occupied', {timeout:7000}, async t => {
+  const socket = createSocket('udp4');
+  t.after(() => socket.close());
+  socket.bind(0,'127.0.0.1');
+  await once(socket,'listening');
+  const occupied = socket.address().port;
+  const port = Math.min(occupied,65533);
+  const child = spawn(process.execPath,['scripts/discovery.mjs','--host','127.0.0.1','--port',String(port)],{cwd:root,stdio:['ignore','ignore','pipe']});
+  t.after(() => { if (child.exitCode === null && !child.signalCode) child.kill(); });
+  let output = '';
+  child.stderr.on('data', chunk => { output += chunk; });
+  const [code] = await once(child,'close');
+  assert.equal(code,1);
+  assert.match(output,/in use.*--port/);
 });

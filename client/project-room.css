@@ -8,6 +8,16 @@
 .room-connection-bar button:disabled { color:var(--quiet); }
 .room-check-result { margin-top:4px; overflow-wrap:anywhere; }
 .room-check-result strong { color:var(--ink); font-weight:550; }
+.room-network-settings { margin-top:4px; }
+.room-network-settings summary { width:fit-content; padding-block:3px; cursor:pointer; }
+.room-network-settings form { max-width:42ch; margin:6px 0; }
+.room-network-settings label { display:grid; gap:4px; color:var(--ink); }
+.room-network-settings input { width:100%; }
+.room-network-settings p { margin:5px 0; }
+.room-network-actions { display:flex; align-items:center; gap:12px; margin:7px 0; }
+.room-network-actions .button { font-size:12px; }
+.room-network-reset { background:transparent; border:0; padding:5px 0; color:var(--agent-ink); font:inherit; }
+.room-network-reset:disabled { color:var(--quiet); cursor:default; }
 .room-log { margin: 0; padding: 4px 6px 15px 0; height: clamp(240px,calc(100dvh - 260px),840px); overflow-y: auto; scrollbar-width: thin; }
 .room-empty { margin: 20px 0; color: var(--quiet); font-size: 13px; }
 .room-link-notice { margin:8px 0; color:var(--muted); font-size:12px; }

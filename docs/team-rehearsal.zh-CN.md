@@ -11,11 +11,9 @@ git clone https://github.com/moolukk/project-loop.git
 cd project-loop
 npm ci
 npm run build
-node -e "require('node:fs').copyFileSync('.env.example','.env',require('node:fs').constants.COPYFILE_EXCL)"
-npm start
 ```
 
-已有工作台的成员保留自己的 `.env` 和 `.loop`。首次安装的复制命令只新建文件。在各自电脑打开[本地工作台](http://127.0.0.1:4738)，右上角可切换中文。已登录 GitHub CLI 的成员可以在另一个终端进入仓库，执行 `npm run login -- --open`，按终端提示完成登录。
+首次安装在 macOS/Linux 运行 `cp .env.example .env`，在 Windows PowerShell 运行 `Copy-Item .env.example .env`。已有工作台的成员保留自己的 `.env` 和 `.loop`，跳过复制。执行 `npm start` 后，在各自电脑打开[本地工作台](http://127.0.0.1:4738)，右上角可切换中文。已登录 GitHub CLI 的成员可以在另一个终端进入仓库，执行 `npm run login -- --open`，按终端提示完成登录。
 
 ## 确认两人进了同一个群
 
@@ -35,8 +33,8 @@ npm start
 先核对双方版本、群码、工作台是否在线以及是否暂停同步。改用热点后再点「检查连接」。如果公共发现仍失败，且双方已有互通的局域网或私有 VPN，可以由一台队员电脑运行团队发现服务：
 
 1. 在那台电脑的 Project Loop 仓库运行 `npm run discovery`，查看它的私网地址候选。选队友能访问的那个接口。例如，双方已在同一个私有 VPN 上，就选该 VPN 分配的 IPv4 地址。
-2. 只在这台电脑新开一个终端，运行 `npm run discovery -- --host 你的私网IPv4`。终端将打印一行 `LOOP_PEER_BOOTSTRAP=…`。
-3. 双方都把这一行写入各自的 `.env`，替换已有的同名配置，重启各自通过 `npm start` 启动的工作台。使用原群码、原项目，再点「检查连接」。发现服务所在机器需保持在线，所选私网接口的 UDP 49751–49753 需对队友可达；网页端口 4738 继续仅在本机使用。
-4. 恢复公共发现时，双方从 `.env` 中移除这一行并重启工作台。两个互不连通的家庭网络不能直接使用对方路由器发的局域网地址。
+2. 只在这台电脑新开一个终端，运行 `npm run discovery -- --host 你的私网IPv4`。终端会打印队友需要的地址，格式为 `IP:端口`。
+3. 双方都在原群会话展开「网络设置」，将同一个地址粘贴到「队内发现地址」，点「保存地址」，再点「检查连接」。设置立即对本机的这个群生效。发现服务所在机器需保持在线，所选私网接口的 UDP 49751–49753 需对队友可达；网页端口 4738 继续仅在本机使用。
+4. 恢复公共发现时，双方在原位置点「恢复默认」。两个互不连通的家庭网络不能直接使用对方路由器发的局域网地址。
 
 现场若仍无法双向收发，先用队伍原有的沟通工具协调，代码照常通过团队的 Git 仓库提交。Project Loop 的群消息和 Agent 回复跨设备同步。任务、验收和交付物留在创建它们的工作台，Git 差异由配对仓库的人自己查看。

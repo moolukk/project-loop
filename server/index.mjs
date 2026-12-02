@@ -8,6 +8,7 @@ import { HttpError, openStore, projectAccess, requireThat, secret } from './stor
 import { peerNetwork } from './peer-network.mjs';
 import { inviteDevice, joinDevice } from './peer-room.mjs';
 import { gitInspection } from './git-inspection.mjs';
+import { isTeamEndpoint } from './discovery-address.mjs';
 import { handleWorker } from './workers.mjs';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -77,8 +78,9 @@ export function createHub(config, store = openStore(config.storePath)) {
       if (path.startsWith('/auth/')) {
         return await handleAuth({ req, res, url, path: `${req.method} ${path}`, body: await jsonBody(req), send, store, config });
       }
-      const requireLocalGit = () => requireThat(local() && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
-        && !req.headers.forwarded && !req.headers['x-forwarded-for'], 403, 'git_local_only');
+      const localRequest = local() && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+        && !req.headers.forwarded && !req.headers['x-forwarded-for'] && !req.headers['x-real-ip'];
+      const requireLocalGit = () => requireThat(localRequest, 403, 'git_local_only');
       if (path.startsWith('/worker/git/')) {
         requireLocalGit();
         return send(200, git.worker(req, path, await jsonBody(req), store));
@@ -110,6 +112,23 @@ export function createHub(config, store = openStore(config.storePath)) {
           store.read(state => projectAccess(state, projectId, person.id));
           return send(200, await peers.check(projectId));
         }
+        if (req.method === 'POST' && resource === 'projects' && action === 'discovery' && route.length === 5) {
+          requireThat(localRequest, 403, 'Discovery settings require a local workbench');
+          const changed = store.write(state => {
+            const project = projectAccess(state, projectId, person.id);
+            requireThat(project.ownerId === person.id, 403, 'Only the local project owner can change discovery');
+            const room = state.peerRooms?.[projectId];
+            requireThat(room, 409, 'Enable room sync before changing discovery');
+            requireThat(Object.keys(body).length === 1 && Object.hasOwn(body, 'address')
+              && (body.address === null || isTeamEndpoint(body.address)), 400, 'Invalid team discovery address');
+            if (body.address === (room.discoveryAddress ?? null)) return false;
+            if (body.address === null) delete room.discoveryAddress;
+            else room.discoveryAddress = body.address;
+            return true;
+          });
+          if (changed) await peers.reconfigure(projectId);
+          return send(200, { address:body.address });
+        }
         if (req.method === 'POST' && resource === 'projects' && action === 'devices' && route.length === 5) {
           requireThat(local(), 403, '请在本机工作台连接其他设备');
           if (body.pause === true) {
@@ -125,7 +144,7 @@ export function createHub(config, store = openStore(config.storePath)) {
           peers.start(projectId);
           return send(200, result);
         }
-        const result = handleProjects({ req, route, body, store, person, gitOnline: git.online, peerStatus: peers.status(projectId) });
+        const result = handleProjects({ req, route, body, store, person, localRequest, gitOnline: git.online, peerStatus: peers.status(projectId) });
         if (req.method === 'POST' && resource === 'projects' && action === 'bridges' && route[5]) git.disconnect(route[5]);
         return send(200, result);
       }

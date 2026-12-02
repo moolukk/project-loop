@@ -88,8 +88,17 @@ const fields = new Map([
   ['结果摘要', 'Result summary'], ['接手人', 'Recipient'], ['交接说明', 'Handoff details'],
 ]);
 
+const bilingualErrors = new Map([
+  ['Invalid source message', ['The source message is unavailable in this project.', '当前项目中找不到这条来源消息。']],
+  ['Invalid team discovery address', ['Enter a private IPv4 address and port, such as 192.168.1.20:49751.', '请填写内网 IPv4 地址和端口，例如 192.168.1.20:49751。']],
+  ['Only the local project owner can change discovery', ['Only the local project owner can change discovery settings.', '只有本机项目所有者可以更改发现设置。']],
+  ['Enable room sync before changing discovery', ['Enable room sync before changing discovery settings.', '请先开启群同步，再更改发现设置。']],
+  ['Discovery settings require a local workbench', ['Open your local workbench to change discovery settings.', '请在本机工作台更改发现设置。']],
+]);
+
 export function localizeError(message, locale) {
-  if (message === 'Invalid source message') return locale === 'zh' ? '当前项目中找不到这条来源消息。' : 'The source message is unavailable in this project.';
+  const translated = bilingualErrors.get(message);
+  if (translated) return translated[locale === 'zh' ? 1 : 0];
   if (!message || locale === 'zh') return message;
   const known = serverMessages.get(message);
   if (known) return known;
