@@ -13,7 +13,7 @@ function bridgeFor(state, project, actorId, bridgeId) {
   return bridge;
 }
 
-function publicProject(state, project, actorId, peerStatus) {
+function publicProject(state, project, actorId, peerStatus, gitOnline) {
   return {
     ...project,
     peerRoom: state.peerRooms?.[project.id] ? { paused: !!state.peerRooms[project.id].paused, connected: peerStatus.count } : null,
@@ -30,11 +30,11 @@ function publicProject(state, project, actorId, peerStatus) {
     }),
     runs: project.runs.map(({ lease, ...run }) => run),
     bridges: Object.values(state.bridges).filter(bridge => bridge.projectId === project.id && bridge.ownerId === actorId && !bridge.revokedAt)
-      .map(({ id, name, provider = 'codex', candidates, lastSeen }) => ({ id, name, provider, candidates, lastSeen, online: isOnline({ lastSeen }) })),
+      .map(({ id, name, provider = 'codex', candidates, lastSeen }) => ({ id, name, provider, candidates, lastSeen, online: isOnline({ lastSeen }), gitOnline: gitOnline(id) })),
   };
 }
 
-export function handleProjects({ req, route, body, store, person, peerStatus }) {
+export function handleProjects({ req, route, body, store, person, peerStatus, gitOnline = () => false }) {
   const [, , resource, projectId, action, itemId] = route;
   const actorId = person.id;
 
@@ -73,7 +73,7 @@ export function handleProjects({ req, route, body, store, person, peerStatus }) 
   if (overdue) store.write(state => expireRuns(state.projects[projectId]));
 
   if (req.method === 'GET' && !action) {
-    return store.read(state => publicProject(state, projectAccess(state, projectId, actorId), actorId, peerStatus));
+    return store.read(state => publicProject(state, projectAccess(state, projectId, actorId), actorId, peerStatus, gitOnline));
   }
   requireThat(req.method === 'POST', 404, '找不到这个入口');
   return store.write(state => {
@@ -87,8 +87,14 @@ export function handleProjects({ req, route, body, store, person, peerStatus }) 
       return { token };
     }
     if (action === 'tasks' && !itemId) {
-      return makeTask(project, actorId, field(body.title, 100, '任务名称'),
+      const source = body.sourceMessageId;
+      if (source != null) {
+        requireThat(project.roomMessages?.some(message => message.id === source), 400, 'Invalid source message');
+      }
+      const task = makeTask(project, actorId, field(body.title, 100, '任务名称'),
         field(body.brief, 4000, '任务说明'), field(body.acceptance, 2000, '验收要求', true));
+      if (source != null) task.sourceMessageId = source;
+      return task;
     }
     if (action === 'tasks' && itemId) {
       const task = taskOf(project, itemId);

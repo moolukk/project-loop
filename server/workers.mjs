@@ -2,13 +2,18 @@ import {
   activity, expireRuns, field, finishRun, hash, mayWake, memberOf, now, requireThat, runIsOverdue, secret, taskOf,
 } from './store.mjs';
 
-export function handleWorker({ req, path, body, store }) {
+export function authenticatedBridge(req, state) {
   const token = req.headers.authorization?.match(/^Bearer ([\w-]{20,100})$/)?.[1];
   requireThat(token, 401, '缺少连接器凭证');
+  const bridge = Object.values(state.bridges).find(item => item.keyHash === hash(token));
+  requireThat(bridge && !bridge.revokedAt && (bridge.lastSeen || bridge.gitPairedAt || bridge.expires > Date.now()), 401, '连接器凭证已撤销或过期');
+  return bridge;
+}
+
+export function handleWorker({ req, path, body, store }) {
   requireThat(req.method === 'POST', 404, '找不到这个连接器操作');
   return store.write(state => {
-    const bridge = Object.values(state.bridges).find(item => item.keyHash === hash(token));
-    requireThat(bridge && !bridge.revokedAt && (bridge.lastSeen || bridge.expires > Date.now()), 401, '连接器凭证已撤销或过期');
+    const bridge = authenticatedBridge(req, state);
     const project = state.projects[bridge.projectId];
     if (path === '/worker/heartbeat' && body.candidates !== undefined) {
       requireThat((body.provider ?? 'codex') === (bridge.provider ?? 'codex'), 409, '连接器与配对指令的 Agent 工具不一致');

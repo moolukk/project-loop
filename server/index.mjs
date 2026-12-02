@@ -7,6 +7,7 @@ import { handleProjects } from './projects.mjs';
 import { HttpError, openStore, projectAccess, requireThat, secret } from './store.mjs';
 import { peerNetwork } from './peer-network.mjs';
 import { inviteDevice, joinDevice } from './peer-room.mjs';
+import { gitInspection } from './git-inspection.mjs';
 import { handleWorker } from './workers.mjs';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -47,6 +48,7 @@ function serve(req, res, url) {
 }
 
 export function createHub(config, store = openStore(config.storePath)) {
+  const git = gitInspection();
   const peers = peerNetwork(store, config.peerOptions);
   const local = () => !config.base || ['127.0.0.1','localhost','[::1]'].includes(config.base.hostname);
   const server = createServer(async (req, res) => {
@@ -75,6 +77,12 @@ export function createHub(config, store = openStore(config.storePath)) {
       if (path.startsWith('/auth/')) {
         return await handleAuth({ req, res, url, path: `${req.method} ${path}`, body: await jsonBody(req), send, store, config });
       }
+      const requireLocalGit = () => requireThat(local() && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+        && !req.headers.forwarded && !req.headers['x-forwarded-for'], 403, 'git_local_only');
+      if (path.startsWith('/worker/git/')) {
+        requireLocalGit();
+        return send(200, git.worker(req, path, await jsonBody(req), store));
+      }
       if (path.startsWith('/worker/')) {
         return send(200, handleWorker({ req, path, body: await jsonBody(req), store }));
       }
@@ -85,6 +93,12 @@ export function createHub(config, store = openStore(config.storePath)) {
         requireThat(route.length <= 6, 404, '找不到这个入口');
         const body = await jsonBody(req);
         const [, , resource, projectId, action] = route;
+        if (req.method === 'POST' && resource === 'projects' && action === 'changes' && route.length === 6) {
+          requireLocalGit();
+          const controller = new AbortController();
+          res.once('close', () => controller.abort());
+          return send(200, await git.inspect(store, projectId, person.id, route[5], body, controller.signal));
+        }
         if (req.method === 'POST' && resource === 'peer-join' && route.length === 3) {
           requireThat(local(), 403, '请在本机工作台加入群');
           const result = joinDevice(store, person.id, body.code);
@@ -106,7 +120,9 @@ export function createHub(config, store = openStore(config.storePath)) {
           peers.start(projectId);
           return send(200, result);
         }
-        return send(200, handleProjects({ req, route, body, store, person, peerStatus: peers.status(projectId) }));
+        const result = handleProjects({ req, route, body, store, person, gitOnline: git.online, peerStatus: peers.status(projectId) });
+        if (req.method === 'POST' && resource === 'projects' && action === 'bridges' && route[5]) git.disconnect(route[5]);
+        return send(200, result);
       }
       requireThat(['GET', 'HEAD'].includes(req.method), 404, '找不到这个入口');
       return serve(req, res, url);

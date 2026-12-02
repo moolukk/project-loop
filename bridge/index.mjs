@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs';
+import { inspectWorkspace } from './git.mjs';
 import { parseArgs } from 'node:util';
 import { setTimeout as wait } from 'node:timers/promises';
 import { CodexRuntime } from './codex.mjs';
@@ -6,6 +8,7 @@ const { values } = parseArgs({
   options: {
     origin: { type: 'string', default: 'http://127.0.0.1:4738' }, workspace: { type: 'string' },
     provider: { type: 'string', default: 'codex' }, 'session-id': { type: 'string' },
+    'inspect-git': { type: 'boolean' }, 'git-only': { type: 'boolean' },
   },
 });
 
@@ -61,6 +64,25 @@ function stop() {
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 
+async function serveGit(workspace) {
+  let announced = false;
+  while (!stopping) {
+    try {
+      const { requestId } = await post('git/poll', {});
+      if (!announced) { console.log('Git bridge online. Open Changes in your local Project Loop workspace.'); announced = true; }
+      if (requestId) {
+        let result;
+        try { result = { snapshot: await inspectWorkspace(workspace) }; }
+        catch (error) { result = { error: error.message }; }
+        await post('git/result', { requestId, ...result });
+      }
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) throw error;
+    }
+    if (!stopping) await wait(1200);
+  }
+}
+
 async function run() {
   if (!token || !values.workspace) throw new Error('请在项目中生成配对指令，并在待分享的项目目录启动连接器。');
   const origin = new URL(values.origin);
@@ -68,6 +90,13 @@ async function run() {
     throw new Error('远程连接器需要 HTTPS 地址');
   }
   if (!['codex','antigravity'].includes(provider)) throw Error('未知的 Agent 工具');
+  if (values['inspect-git'] || values['git-only']) {
+    if (!['127.0.0.1', '[::1]', 'localhost'].includes(origin.hostname)) throw Error('Git inspection requires a loopback hub.');
+    const workspace = realpathSync(values.workspace);
+    const service = serveGit(workspace);
+    if (values['git-only']) return service;
+    service.catch(error => { console.error(error.message); stop(); });
+  }
   if (provider === 'antigravity') {
     const { AntigravityRuntime } = await import('./antigravity.mjs');
     runtime = await AntigravityRuntime.connect(values.workspace, values['session-id']);
@@ -117,6 +146,7 @@ async function run() {
     }
     if (fatal) throw fatal;
   } finally {
+    stopping = true;
     clearInterval(heartbeat);
     runtime.close();
   }
