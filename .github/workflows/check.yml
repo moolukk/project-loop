@@ -18,3 +18,17 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run test:browser
+  windows-pairing:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm.cmd ci
+      - run: npm.cmd run build
+      - run: node test/browser-git.mjs

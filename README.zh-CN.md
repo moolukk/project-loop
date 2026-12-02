@@ -19,6 +19,8 @@ cp .env.example .env
 npm start
 ```
 
+Windows PowerShell 中复制配置使用 `Copy-Item .env.example .env`。如果 PowerShell 提示无法执行 `npm.ps1`，将上述命令中的 `npm` 改为 `npm.cmd`。
+
 打开 [Project Loop 本地工作台](http://127.0.0.1:4738)。界面默认英文，在登录页或右上角选择 **中文** 即可切换。可以使用演示身份直接看示例任务，或在终端用真实 GitHub 身份登录。这个登录链接短时有效，仅能使用一次。
 
 ```sh

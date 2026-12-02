@@ -8,7 +8,7 @@ const { values } = parseArgs({
   options: {
     origin: { type: 'string', default: 'http://127.0.0.1:4738' }, workspace: { type: 'string' },
     provider: { type: 'string', default: 'codex' }, 'session-id': { type: 'string' },
-    'inspect-git': { type: 'boolean' }, 'git-only': { type: 'boolean' },
+    'token-stdin': { type: 'boolean' }, 'inspect-git': { type: 'boolean' }, 'git-only': { type: 'boolean' },
   },
 });
 
@@ -34,7 +34,20 @@ function briefFor(job) {
 
 const provider = values.provider;
 const label = provider === 'antigravity' ? 'Antigravity' : 'Codex';
-const token = process.env.LOOP_BRIDGE_TOKEN;
+let token;
+async function pairingToken() {
+  if (!values['token-stdin']) return process.env.LOOP_BRIDGE_TOKEN;
+  const error = 'Run the pairing command copied from the Project Loop workbench.';
+  if (process.stdin.isTTY) throw Error(error);
+  let input = '';
+  for await (const chunk of process.stdin) {
+    input += chunk.toString('utf8');
+    if (input.length > 160) throw Error(error);
+  }
+  const match = /^LOOP_BRIDGE_TOKEN=([\w-]{20,100})$/.exec(input.trim());
+  if (!match) throw Error(error);
+  return match[1];
+}
 async function post(path, body) {
   const res = await fetch(new URL(`/worker/${path}`, values.origin), {
     method: 'POST', redirect: 'error',
@@ -84,6 +97,7 @@ async function serveGit(workspace) {
 }
 
 async function run() {
+  token = await pairingToken();
   if (!token || !values.workspace) throw new Error('请在项目中生成配对指令，并在待分享的项目目录启动连接器。');
   const origin = new URL(values.origin);
   if (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && origin.hostname === '127.0.0.1')) {

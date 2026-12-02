@@ -21,6 +21,8 @@ cp .env.example .env
 npm start
 ```
 
+On Windows PowerShell, use `Copy-Item .env.example .env` for the copy step. If your PowerShell policy blocks `npm.ps1`, run the npm commands as `npm.cmd`.
+
 Open [the local workbench](http://127.0.0.1:4738). Enter a display name under **Demo profile**, keep the sample project selected, and choose **Enter demo**. Open **Project room** to see the room. The demo works without a GitHub account or an agent subscription. To sign in with your GitHub identity, authenticate the GitHub CLI on this computer and run `npm run login -- --open` in another terminal.
 
 ## Use it with a teammate

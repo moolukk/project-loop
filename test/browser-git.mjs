@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
@@ -66,12 +66,16 @@ try {
   await dialog.getByRole('button', { name: 'Create pairing command' }).click();
   const command = await dialog.locator('.terminal-code').innerText();
   assert.ok(command.includes('--git-only'));
-  const token = /LOOP_BRIDGE_TOKEN=([\w-]+)/.exec(command)?.[1];
-  assert.ok(token, 'Pairing dialog issued a bridge token');
-  child = spawn(process.execPath, [join(repository, 'bridge/index.mjs'), '--origin', hub.origin, '--git-only', '--workspace', workspace], {
-    cwd: repository, env: { ...process.env, LOOP_BRIDGE_TOKEN: token }, stdio: 'ignore',
-  });
+  const windows = process.platform === 'win32';
+  const example = windows ? '"C:\\path\\to\\shared-project"' : '"/path/to/shared-project"';
+  assert.ok(command.endsWith(example), 'Pairing dialog uses a native project path');
+  assert.match(command.split('|')[1], /node bridge\/index.mjs --token-stdin /);
+  const quotedPath = "'" + workspace.replaceAll("'", windows ? "''" : "'\\''") + "'";
+  const shell = windows ? 'powershell.exe' : '/bin/sh';
+  const args = windows ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '-'] : ['-s'];
+  child = spawn(shell, args, { cwd: repository, detached: !windows, stdio: ['pipe', 'ignore', 'ignore'] });
   exited = once(child, 'exit');
+  child.stdin.end(command.replace(example, () => quotedPath) + '\n');
   await dialog.getByText(/Repository connected/).waitFor();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
@@ -109,7 +113,10 @@ try {
   assert.deepEqual(errors, []);
   console.log('Git browser passed: Git-only pairing from the UI, real branch and selectable staged/working patches, refresh, untracked privacy, mobile layout.');
 } finally {
-  if (child && child.exitCode === null && !child.signalCode) child.kill();
+  if (child?.pid && child.exitCode === null && !child.signalCode) {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+    else process.kill(-child.pid, 'SIGTERM');
+  }
   if (exited) await exited;
   await browser?.close();
   await hub?.close();

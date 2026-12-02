@@ -424,8 +424,10 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
     }
     if (inspectGit) flags.push('--inspect-git');
   }
+  const platform = navigator.userAgentData?.platform || navigator.platform;
+  const workspaceExample = /^win/i.test(platform) ? 'C:\\path\\to\\shared-project' : '/path/to/shared-project';
   const command = pairing && pairing.id === bridge?.id && (gitOnly || !desktop || validPin)
-    ? [`LOOP_BRIDGE_TOKEN=${pairing.token}`, 'npm run bridge --', '--origin', location.origin, ...flags, '--workspace', '"/path/to/shared-project"'].join(' ')
+    ? [`echo LOOP_BRIDGE_TOKEN=${pairing.token}`, '| node bridge/index.mjs --token-stdin', '--origin', location.origin, ...flags, '--workspace', `"${workspaceExample}"`].join(' ')
     : '';
   const choose = event => { setBridgeId(event.target.value); setThreadId(''); setPairing(null); setMode('auto'); };
   const execute = async fn => {
