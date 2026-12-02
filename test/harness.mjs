@@ -11,9 +11,9 @@ export async function harness(options = {}, store) {
   const origin = config.base.origin;
   const raw = (path, options) => fetch(origin + path, { redirect: 'manual', ...options });
 
-  function browser() {
-    const cookies = new Map();
+  function browser(cookies = new Map()) {
     return {
+      cookies,
       async send(path, body, extraHeaders = {}) {
         const headers = new Headers(extraHeaders);
         if (cookies.size) headers.set('Cookie', [...cookies].map(pair => pair.join('=')).join('; '));
@@ -51,7 +51,7 @@ export async function harness(options = {}, store) {
 
   return {
     browser, worker, raw, origin,
-    close: () => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())),
+    close: async () => { await server.closePeers(); await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())); },
   };
 }
 

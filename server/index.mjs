@@ -4,7 +4,9 @@ import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { handleAuth, personFor, publicPerson } from './auth.mjs';
 import { handleProjects } from './projects.mjs';
-import { HttpError, openStore, requireThat, secret } from './store.mjs';
+import { HttpError, openStore, projectAccess, requireThat, secret } from './store.mjs';
+import { peerNetwork } from './peer-network.mjs';
+import { inviteDevice, joinDevice } from './peer-room.mjs';
 import { handleWorker } from './workers.mjs';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -45,7 +47,9 @@ function serve(req, res, url) {
 }
 
 export function createHub(config, store = openStore(config.storePath)) {
-  return createServer(async (req, res) => {
+  const peers = peerNetwork(store, config.peerOptions);
+  const local = () => !config.base || ['127.0.0.1','localhost','[::1]'].includes(config.base.hostname);
+  const server = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
@@ -66,7 +70,7 @@ export function createHub(config, store = openStore(config.storePath)) {
       if (path === '/api/me' && req.method === 'GET') {
         const person = personFor(store, req);
         return send(200, { person: person ? publicPerson(person) : null,
-          demo: Boolean(config.demo), github: Boolean(config.oauth), localGithub: Boolean(config.localKey) });
+          peerCapable: local(), demo: Boolean(config.demo), github: Boolean(config.oauth), localGithub: Boolean(config.localKey) });
       }
       if (path.startsWith('/auth/')) {
         return await handleAuth({ req, res, url, path: `${req.method} ${path}`, body: await jsonBody(req), send, store, config });
@@ -79,7 +83,30 @@ export function createHub(config, store = openStore(config.storePath)) {
         requireThat(person, 401, '请先登录');
         const route = path.split('/');
         requireThat(route.length <= 6, 404, '找不到这个入口');
-        return send(200, handleProjects({ req, route, body: await jsonBody(req), store, person }));
+        const body = await jsonBody(req);
+        const [, , resource, projectId, action] = route;
+        if (req.method === 'POST' && resource === 'peer-join' && route.length === 3) {
+          requireThat(local(), 403, '请在本机工作台加入群');
+          const result = joinDevice(store, person.id, body.code);
+          peers.start(result.id);
+          return send(200, result);
+        }
+        if (req.method === 'POST' && resource === 'projects' && action === 'devices' && route.length === 5) {
+          requireThat(local(), 403, '请在本机工作台连接其他设备');
+          if (body.pause === true) {
+            store.write(state => {
+              const project = projectAccess(state, projectId, person.id);
+              requireThat(project.ownerId === person.id && state.peerRooms?.[projectId], 403, '需要本机项目所有者暂停连接');
+              state.peerRooms[projectId].paused = true;
+            });
+            await peers.stop(projectId);
+            return send(200, {});
+          }
+          const result = inviteDevice(store, projectId, person.id);
+          peers.start(projectId);
+          return send(200, result);
+        }
+        return send(200, handleProjects({ req, route, body, store, person, peerStatus: peers.status(projectId) }));
       }
       requireThat(['GET', 'HEAD'].includes(req.method), 404, '找不到这个入口');
       return serve(req, res, url);
@@ -89,6 +116,10 @@ export function createHub(config, store = openStore(config.storePath)) {
       res.end();
     }
   });
+  server.once('listening', () => { if (local()) peers.restore(); });
+  server.once('close', () => { void peers.close(); });
+  server.closePeers = () => peers.close();
+  return server;
 }
 
 function readLocalKey(path) {
@@ -111,6 +142,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     token: 'https://github.com/login/oauth/access_token', user: 'https://api.github.com/user',
   } : null;
   const demo = loopback && process.env.LOOP_DEMO === '1';
-  const server = createHub({ base, demo, oauth, localKey, storePath: resolve(process.env.LOOP_STORE || '.loop/state.json') });
+  const bootstrap = process.env.LOOP_PEER_BOOTSTRAP?.split(',').map(s => s.trim()).filter(Boolean);
+  const server = createHub({ base, demo, oauth, localKey, peerOptions: { bootstrap }, storePath: resolve(process.env.LOOP_STORE || '.loop/state.json') });
   server.listen(port, host, () => console.log(`Project Loop · ${base.origin}`));
 }

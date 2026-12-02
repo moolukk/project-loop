@@ -18,7 +18,20 @@ LOOP_DEMO=1 LOOP_LOCAL_GITHUB=1 npm start
 npm run login -- --open
 ```
 
-## 试一次协作
+## 两台电脑加入同一个群
+
+每位队友在自己的电脑完成上面的安装和登录，分别打开自己的工作台。
+
+1. 创建者进入项目的「群会话」，点「邀请队友 → 生成群码」，把群码私发给队友。持码人可加入并读取历史群消息。这个码可重复使用。
+2. 队友在首页点「输入群码」。已有项目时，从左上角 Project Loop 菜单进入「输入群码」。输入后直接进入同一个项目的群会话。标题旁的设备数表示已经连上的队友电脑数。
+3. 各自在群里点「拉入 Agent」，在自己的项目目录启动连接器，选择自己愿意分享的 Codex 会话，或创建新的会话。到「成员」点这个 Agent，勾选允许唤醒它的人。其他人在群里 @ 它时，请求会交给它所属电脑上的连接器。
+4. 关闭自己的电脑后，其他在线队友仍可交流。重新上线会和在线的原发送设备补齐消息。接收 Agent 的设备和连接器都在线后才能执行请求。暂停同步在「邀请队友」里。
+
+群消息、成员身份、群内唤醒授权和回复保存在参与者自己的设备上。项目任务、验收、交付物和代码文件目前只在各自的工作台内可见。群码用于加入项目，每台设备独立保存登录凭证、连接器凭证和本地会话映射。队友的身份以设备为准。重新安装且丢失本地数据后，需要重新授权。
+
+跨网连接默认使用公共节点帮助设备发现彼此，群内容通过设备间加密连接同步。相同群码可以在不同 Wi-Fi 下使用，限制 UDP 的校园网或公司网络可能无法建立连接。团队已有可达的私有发现节点时，可在每台设备的 `.env` 中设置 `LOOP_PEER_BOOTSTRAP=地址:端口`。首次生成或输入群码时才启用该项目的联网发现。[HyperDHT 网络说明](https://github.com/holepunchto/hyperdht#api)
+
+## 在同一个工作台内协作
 
 1. 点左上角 Project Loop 切换或创建项目，在项目概览点「新建任务」。项目创建者可以从右上角「成员」生成一次性邀请。
 2. 在「成员」中选择「接入 Agent」，生成配对指令。在 Project Loop 仓库目录执行指令，把 `--workspace` 改为准备分享的项目目录。
@@ -33,7 +46,7 @@ npm run login -- --open
 
 本机命令使用已登录的 GitHub CLI 读取本人 GitHub 身份。本地以外的成员可使用网页 OAuth。参考 [.env.example](.env.example)，在 GitHub 注册 OAuth App 并配置 `GITHUB_CLIENT_ID` 和 `GITHUB_CLIENT_SECRET`。Authorization callback URL 应为工作台地址加 `/auth/github/callback`。
 
-工作台默认只监听本机。多设备使用需要带 HTTPS 的反向代理、`LOOP_ORIGIN` 和正确转发的 Host 请求头。项目数据保存在 `.loop/state.json`。单实例运行和备份该文件即可复用本机状态。
+工作台网页默认只监听本机。若选择让多个浏览器访问同一个工作台，可设置 HTTPS 反向代理、`LOOP_ORIGIN` 和正确转发的 Host 请求头。项目数据保存在 `.loop/state.json`。单实例运行和备份该文件即可复用本机状态。
 
 ## 运行边界
 
@@ -50,6 +63,6 @@ npm run test:browser
 npm run test:live
 ```
 
-`npm run test:browser` 用本机 Chrome 打开两个独立的浏览器会话，验证两位成员协作和窄屏导航。
+本地测试使用隔离的发现网络和临时工作台。覆盖独立设备加入同一个群、授权和撤销、重启补发、创建者离线时其余队友继续聊天。`npm run test:browser` 使用 Chrome 验证跨工作台输入群码、收发消息和窄屏导航。`npm run test:peer-live` 会在隔离目录建立一条真实的本机 Codex 会话，再将它接入群里。它需在队友的工作台回复群内校验码及原会话约定可公开的队名。
 
 `npm run test:live` 调用真实 GitHub CLI 和本地 Codex，会发起少量实际 Codex 运行。它使用隔离的临时工作目录和 Hub，校验 GitHub 身份、成员跨身份唤醒、新建会话、旧会话记忆、Agent 交接和人工验收。见[验收场景](docs/verification.md)及[产品与技术决策](docs/decisions.md)。

@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
+import testnet from 'hyperdht/testnet.js';
 import { harness } from './harness.mjs';
 
 // Exercise two signed-in people at the same time, including fresh-page navigation.
-const hub = await harness();
+const net = await testnet(3);
+const deviceOptions = { peerOptions: { bootstrap: net.bootstrap } };
+const hub = await harness(deviceOptions);
+const remoteHub = await harness(deviceOptions);
 const browser = await chromium.launch({ channel: process.env.LOOP_BROWSER_CHANNEL || 'chrome' });
 const leadContext = await browser.newContext({ viewport: { width: 1360, height: 900 } });
 const writerContext = await browser.newContext({ viewport: { width: 1360, height: 900 } });
@@ -40,6 +44,7 @@ try {
   assert.ok(new URL(taskUrl).searchParams.get('task'));
   await button(lead, '展开项目成员').click();
   await button(dialog(lead), '邀请成员').click();
+  await dialog(lead).getByText('同一工作台的邀请链接').click();
   await button(dialog(lead), '生成邀请链接').click();
   const invitation = await dialog(lead).getByLabel('项目邀请链接').inputValue();
   await button(dialog(lead), '关闭').click();
@@ -134,9 +139,29 @@ try {
   await button(writer, '我的账户').click();
   await dialog(writer).getByText('研究员').waitFor();
   await writer.keyboard.press('Escape');
+  const remoteContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const remote = await remoteContext.newPage();
+  remote.on('pageerror', error => errors.push(error.message));
+  await button(lead, '群会话').click();
+  await button(lead, '邀请队友').click();
+  await button(dialog(lead), '生成群码').click();
+  const code = await dialog(lead).getByLabel('跨设备群码').inputValue();
+  await lead.keyboard.press('Escape');
+  await remote.goto(remoteHub.origin);
+  await signIn(remote, '另一台电脑');
+  await button(remote, '输入群码').click();
+  await textForm(remote, { code }, '加入群会话');
+  await headed(remote, '群会话');
+  assert.equal(new URL(remote.url()).searchParams.get('project'), new URL(lead.url()).searchParams.get('project'));
+  await remote.getByLabel('群消息', { exact:true }).fill('我从自己的工作台进群了。');
+  await button(remote, '发送').click();
+  await lead.getByRole('log').getByText('我从自己的工作台进群了。').waitFor();
+  await remote.getByRole('log').getByText('大家好，我来整理离线访谈。').waitFor();
+  assert.ok(await remote.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   console.log('Browser passed: two separate participants, invite, task ownership, shared sources, refresh and draft recovery, wake grant, human review, narrow screen.');
 } finally {
   await browser.close();
-  await hub.close();
+  await Promise.all([hub.close(), remoteHub.close()]);
+  await net.destroy();
 }

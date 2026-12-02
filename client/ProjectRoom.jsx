@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, AtSign, ChevronDown, Code2, UserPlus } from 'lucide-react';
+import { ArrowUp, AtSign, ChevronDown, Code2, Link2, UserPlus } from 'lucide-react';
 import './project-room.css';
 
 const time = new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
-const waiting = { queued:'等待回复', running:'正在回复', failed:'回复失败', cancelled:'请求已取消' };
+const waiting = { queued:'等待回复', running:'正在回复', failed:'回复失败', cancelled:'请求已取消', pending:'等待同步至对方设备', denied:'对方未授权' };
 const fresh = () => ({ text:'', targetId:'', clientId:crypto.randomUUID() });
 
 export function ProjectRoom({ project, me, runAction, open }) {
@@ -52,8 +52,9 @@ export function ProjectRoom({ project, me, runAction, open }) {
     } finally { setSending(false); }
   }
   return <section className="project-room">
-    <header className="room-heading"><div><p>{project.name}</p><h1>群会话</h1></div>
-      <button className="button" onClick={()=>open({type:'agent'})}><UserPlus size={15}/>拉入 Agent</button></header>
+    <header className="room-heading"><div><p>{project.name}{project.peerRoom && ' · ' + (project.peerRoom.paused ? '本机已暂停同步' : project.peerRoom.connected ? '已连接 ' + project.peerRoom.connected + ' 台队友设备' : '等待队友设备连接')}</p><h1>群会话</h1></div>
+      <div className="room-actions">{project.ownerId === me.id && <button className="button" onClick={()=>open({type:'invite'})}><Link2 size={15}/>邀请队友</button>}
+      <button className="button" onClick={()=>open({type:'agent'})}><UserPlus size={15}/>拉入 Agent</button></div></header>
     <div ref={log} className="room-log" role="log" aria-label="群消息记录" aria-live="polite" onScroll={e=>{
       const el=e.currentTarget; atEnd.current=el.scrollHeight-el.scrollTop-el.clientHeight<40;
     }}>
@@ -66,7 +67,7 @@ export function ProjectRoom({ project, me, runAction, open }) {
           <div><header><strong>{author?.name || '项目成员'}</strong>{agent && <small>Agent</small>}<time dateTime={m.at}>{time.format(new Date(m.at))}</time></header>
             {parent && <span className="room-quote">{members.get(parent.actorId)?.name} · {parent.text}</span>}
             <p>{m.targetId && <b>@{members.get(m.targetId)?.name} </b>}{m.text}</p>
-            {run && waiting[run.status] && <small className="room-status">{run.error || waiting[run.status]}</small>}</div>
+            {waiting[run?.status || m.delivery] && <small className="room-status">{run?.error || waiting[run?.status || m.delivery]}</small>}</div>
         </article>;
       })}
     </div>

@@ -177,12 +177,12 @@ function TaskView({ project, task, me, runAction, open, notify }) {
   const deliveries = project.artifacts.filter(item => !item.runId && item.taskId === task.id);
   const notes = project.notes.filter(note => note.taskId === task.id);
   const requests = project.requests.filter(request => request.taskId === task.id);
-  const available = project.members.filter(item => item.id !== me.id && !item.example && !item.disabled && (
+  const available = project.members.filter(item => !item.peer && item.id !== me.id && !item.example && !item.disabled && (
     (item.kind === 'agent' && item.ownerId === me.id) || project.grants.some(grant => grant.sourceId === me.id && grant.targetId === item.id)
   ));
   const taskArtifacts = project.artifacts.filter(item => item.taskId === task.id);
   const cited = reference === 'latest' ? taskArtifacts.at(-1)?.id : reference;
-  const ungranted = project.members.filter(item => item.kind === 'agent' && !item.example && !item.disabled &&
+  const ungranted = project.members.filter(item => !item.peer && item.kind === 'agent' && !item.example && !item.disabled &&
     item.id !== target && !available.some(other => other.id === item.id));
   const recipient = available.find(item => item.id === target);
   const invalidTarget = target && (!recipient || task.status === 'done');
@@ -273,7 +273,7 @@ function People({ project, me, open, selectTask, runAction }) {
       {project.ownerId === me.id && <Button icon={UserPlus} onClick={() => open({ type: 'invite' })}>邀请成员</Button>}</div>
     <div className="member-group"><h3>人 <span>{humans.length}</span></h3>
       {humans.map(item => <button key={item.id} className="member-row" onClick={() => open({ type: 'member', memberId: item.id })}>
-        <Avatar participant={item} /><span><strong>{item.name} {item.id === me.id && <small>你</small>}</strong><span>{item.login ? '@' + item.login : '演示成员'}</span></span><ChevronRight size={15} /></button>)}
+        <Avatar participant={item} /><span><strong>{item.name} {item.id === me.id && <small>你</small>}</strong><span>{item.peer ? '来自队友的设备' : item.login ? '@' + item.login : '演示成员'}</span></span><ChevronRight size={15} /></button>)}
     </div>
     <div className="member-group"><h3>Agent <span>{agents.length}</span></h3>
       {agents.map(item => <button key={item.id} className="member-row" onClick={() => open({ type: 'member', memberId: item.id })}>
@@ -317,11 +317,27 @@ function TextForm({ fields, onSubmit, submitLabel, children }) {
   </form>;
 }
 
-function InviteDialog({ runAction, notify }) {
+function InviteDialog({ runAction, notify, local, project }) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function connect(pause = false) {
+    setBusy(true);
+    try {
+      const result = await runAction('devices', { pause });
+      if (result) setCode(result.code || '');
+    } finally { setBusy(false); }
+  }
   const [url, setUrl] = useState('');
   const [pending, setPending] = useState(false);
   return <div className="dialog-form">
-    {['localhost', '127.0.0.1'].includes(location.hostname) && <p className="callout">当前为本机工作台。请在这台电脑的另一浏览器会话中打开邀请。跨设备加入需要共享的 HTTPS 地址。</p>}
+    {local && <>
+      <p>把群码发给队友，在对方自己的工作台选择「输入群码」。持码人能读取群消息。</p>
+      {code ? <><input readOnly aria-label="跨设备群码" value={code} onFocus={e => e.target.select()} />
+        <Button icon={Copy} onClick={() => notify(writeClipboard(code), '已复制群码')}>复制群码</Button></> :
+        <Button variant="primary" icon={Link2} disabled={busy} onClick={() => connect()}>{project.peerRoom && !project.peerRoom.paused ? '查看群码' : '生成群码'}</Button>}
+      {project.peerRoom && !project.peerRoom.paused && <Button disabled={busy} onClick={() => connect(true)}>暂停本机同步</Button>}
+    </>}
+    <details open={!local}><summary>同一工作台的邀请链接</summary>
     <p className="muted">邀请链接仅可接受一次，24 小时失效。新成员可查看项目的群会话、任务和交付物。</p>
     {url ? <><input readOnly value={url} aria-label="项目邀请链接" /><Button icon={Copy} onClick={() => notify(writeClipboard(url), '已复制邀请链接')}>复制链接</Button></> :
       <Button icon={Link2} variant="primary" disabled={pending} onClick={async () => {
@@ -330,7 +346,7 @@ function InviteDialog({ runAction, notify }) {
           const result = await runAction('invite', {});
           if (result) setUrl(new URL(`/#invite=${result.token}`, location.origin).href);
         } finally { setPending(false); }
-      }}>生成邀请链接</Button>}
+      }}>生成邀请链接</Button>}</details>
   </div>;
 }
 
@@ -392,10 +408,11 @@ function AgentDialog({ project, runAction, close, notify }) {
 function MemberDialog({ project, participant, me, runAction }) {
   const control = participant.kind === 'agent' ? participant.ownerId === me.id && !participant.example && !participant.disabled : participant.id === me.id;
   const [pending, setPending] = useState(null);
-  const sources = project.members.filter(item => item.id !== participant.id && !item.example && !item.disabled);
+  const sources = project.members.filter(item => item.id !== participant.id && !item.example && !item.disabled &&
+    (!item.peer || (participant.kind === 'agent' && item.kind === 'human')));
   return <div className="dialog-form">
     <div className="member-summary"><Avatar participant={participant} /><div><strong>{participant.name}</strong><p className="muted">
-      {participant.kind === 'agent' ? `Agent · ${name(project, participant.ownerId)} 管理` : participant.login ? '@' + participant.login : '演示成员'}
+      {participant.kind === 'agent' ? `Agent · ${name(project, participant.ownerId)} 管理` : participant.peer ? '来自队友的设备' : participant.login ? '@' + participant.login : '演示成员'}
     </p></div></div>
     <div className="subsection"><h3><Zap size={16} /> 谁可以发起请求</h3>
       <p className="muted">{control ? '授权仅在这个项目内生效。撤销后，相应的待执行请求会取消。' : '该成员或 Agent 的所有者可以调整授权。'}</p>
@@ -601,6 +618,17 @@ function Workspace() {
       } catch (error) { setError(error.message); }
     }} />
   </Modal>;
+  if (modal?.type === 'join-device') dialog = <Modal title="输入群码" close={close}>
+    <TextForm fields={[{ key: 'code', label: '跨设备群码', required: true, max: 650 }]} submitLabel="加入群会话" onSubmit={async fields => {
+      try {
+        const joined = await api('/api/peer-join', fields);
+        setProjects(await api('/api/projects'));
+        setError('');
+        showLocation(joined.id, 'room');
+        close();
+      } catch (error) { setError(error.message); }
+    }}/>
+  </Modal>;
   if (current && modal?.type === 'task') dialog = <Modal title="新建任务" close={close}>
     <TextForm fields={[
       { key: 'title', label: '任务名称', required: true, max: 100 },
@@ -612,7 +640,7 @@ function Workspace() {
     }} />
   </Modal>;
   if (current && modal?.type === 'invite') dialog = <Modal title="邀请成员" close={close}>
-    <InviteDialog runAction={action} notify={notify} />
+    <InviteDialog runAction={action} notify={notify} local={config.peerCapable} project={current} />
   </Modal>;
   if (current && modal?.type === 'delivery') dialog = <Modal title="提交交付物" close={close}>
     <TextForm fields={[
@@ -646,6 +674,7 @@ function Workspace() {
     <div className="project-options">{projects.map(item => <button key={item.id} aria-current={item.id === projectId ? 'true' : undefined}
       onClick={() => { selectProject(item.id); close(); }}><Folder size={17}/><strong>{item.name}</strong>{item.id === projectId && <Check size={16}/>}</button>)}</div>
     <Button icon={Plus} onClick={() => open({ type: 'project' })}>创建项目</Button>
+    {config.peerCapable && <Button icon={Link2} onClick={() => open({ type: 'join-device' })}>输入群码</Button>}
   </Modal>;
   if (modal?.type === 'account') dialog = <Modal title="我的账户" close={close}>
     <div className="member-summary"><Avatar participant={me}/><div><strong>{me.name}</strong><p className="muted">{me.provider === 'demo' ? '演示身份' : '@' + me.login}</p></div></div>
@@ -666,7 +695,7 @@ function Workspace() {
           (desk === 'relay' || desk === 'proof') ? <DeskPreview key={projectId} mode={desk} project={current} who={id => name(current,id)} open={open} selectTask={selectTask}/> :
           <Overview key={projectId} who={id => name(current, id)} me={me} project={current} open={open} selectTask={selectTask} /> :
           <section className="overview empty-project"><Folder size={25} /><h1>{fetching || projectId ? '正在载入项目…' : '创建你的第一个项目'}</h1>
-            {!fetching && !projectId && <><p className="muted">从一个清楚的项目目标开始，再邀请同事和 Agent 加入。</p><Button variant="primary" icon={Plus} onClick={() => open({ type: 'project' })}>创建项目</Button></>}</section>}
+            {!fetching && !projectId && <><p className="muted">从一个清楚的项目目标开始，再邀请同事和 Agent 加入。</p><Button variant="primary" icon={Plus} onClick={() => open({ type: 'project' })}>创建项目</Button>{config.peerCapable && <Button icon={Link2} onClick={() => open({ type: 'join-device' })}>输入群码</Button>}</>}</section>}
       </main>
     </div>
     {dialog}

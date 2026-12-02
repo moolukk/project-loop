@@ -85,6 +85,7 @@ export function wake(project, actorId, targetId, taskId, prompt, parentRunId = n
   const source = memberOf(project, actorId);
   const target = memberOf(project, targetId);
   const task = taskOf(project, taskId);
+  requireThat(!target?.peer, 409, '跨设备唤醒请在群会话中发起');
   requireThat(!target?.disabled, 409, '该 Agent 的连接器已断开，请重新接入');
   requireThat(source && target && mayWake(project, source, target), 403, '该成员尚未授权这个身份发起请求');
   requireThat(task.status !== 'done', 409, '请先重新打开已验收的任务');
@@ -111,6 +112,12 @@ function queueRun(project, fields) {
   return run;
 }
 
+export function queueRoomRun(project, message) {
+  const run = queueRun(project, { actorId: message.actorId, targetId: message.targetId, taskId: null,
+    prompt: message.text, roomMessageId: message.id, sources: { roomIds: (project.roomMessages || []).slice(-12).map(m => m.id) } });
+  message.runId = run.id;
+}
+
 export function postRoomMessage(project, actorId, body) {
   const text = field(body.text, 4000, '群消息');
   const clientId = field(body.clientId, 80, '消息标识');
@@ -126,9 +133,8 @@ export function postRoomMessage(project, actorId, body) {
     const target = memberOf(project, targetId);
     requireThat(target?.kind === 'agent' && !target.disabled && !target.example, 409, '请选择已接入本项目的 Agent');
     requireThat(mayWake(project, memberOf(project, actorId), target), 403, '尚未获得唤醒这个 Agent 的授权');
-    const run = queueRun(project, { actorId, targetId, taskId: null, prompt: text, roomMessageId: message.id,
-      sources: { roomIds: messages.slice(-12).map(m => m.id) } });
-    message.runId = run.id;
+    if (target.peer) message.delivery = 'pending';
+    else queueRoomRun(project, message);
   }
   messages.push(message);
   return message;

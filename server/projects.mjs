@@ -13,11 +13,13 @@ function bridgeFor(state, project, actorId, bridgeId) {
   return bridge;
 }
 
-function publicProject(state, project, actorId) {
+function publicProject(state, project, actorId, peerStatus) {
   return {
     ...project,
-    roomMessages: project.roomMessages || [],
+    peerRoom: state.peerRooms?.[project.id] ? { paused: !!state.peerRooms[project.id].paused, connected: peerStatus.count } : null,
+    roomMessages: [...(project.roomMessages || [])].sort((a, b) => a.at.localeCompare(b.at)),
     members: project.members.map(member => {
+      if (member.peer) return { ...member, online: !!member.online && peerStatus.devices.has(member.peer) };
       if (member.kind === 'human') return { ...publicPerson(state.people[member.id]), kind: 'human' };
       const { threadId, bridgeId, ...visible } = member;
       return {
@@ -32,7 +34,7 @@ function publicProject(state, project, actorId) {
   };
 }
 
-export function handleProjects({ req, route, body, store, person }) {
+export function handleProjects({ req, route, body, store, person, peerStatus }) {
   const [, , resource, projectId, action, itemId] = route;
   const actorId = person.id;
 
@@ -71,7 +73,7 @@ export function handleProjects({ req, route, body, store, person }) {
   if (overdue) store.write(state => expireRuns(state.projects[projectId]));
 
   if (req.method === 'GET' && !action) {
-    return store.read(state => publicProject(state, projectAccess(state, projectId, actorId), actorId));
+    return store.read(state => publicProject(state, projectAccess(state, projectId, actorId), actorId, peerStatus));
   }
   requireThat(req.method === 'POST', 404, '找不到这个入口');
   return store.write(state => {

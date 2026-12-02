@@ -1,0 +1,106 @@
+import { hash, makeProject, mayWake, memberOf, projectAccess, queueRoomRun, requireThat, secret, field } from './store.mjs';
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const deviceKey = /^[A-Za-z0-9_-]{43}$/;
+const wireId = (device, id) => id && (id.includes('.') ? id : device + '.' + id);
+
+function localId(device, ref) {
+  if (ref == null) return null;
+  const parts = typeof ref === 'string' ? ref.split('.') : [];
+  const [issuer, raw] = parts;
+  requireThat(parts.length === 2 && deviceKey.test(issuer) && uuid.test(raw), 400, '无效的群成员或消息标识');
+  return issuer === device ? raw : ref;
+}
+
+export function inviteDevice(store, projectId, personId) {
+  return store.write(state => {
+    const project = projectAccess(state, projectId, personId);
+    requireThat(project.ownerId === personId, 403, '需要本机项目所有者生成群码');
+    const rooms = state.peerRooms ??= {};
+    const room = rooms[projectId] ??= { key: secret(), seed: secret() };
+    room.paused = false;
+    return { code: ['loop1', projectId, room.key, Buffer.from(project.name).toString('base64url')].join('.') };
+  });
+}
+
+export function joinDevice(store, personId, code) {
+  const [prefix, projectId, key, encodedName, ...extra] = field(code, 650, '群码').split('.');
+  requireThat(prefix === 'loop1' && uuid.test(projectId) && deviceKey.test(key) && encodedName && !extra.length, 400, '群码无效，请完整复制');
+  const name = field(Buffer.from(encodedName, 'base64url').toString(), 70, '项目名称');
+  return store.write(state => {
+    const rooms = state.peerRooms ??= {};
+    if (state.projects[projectId]) {
+      projectAccess(state, projectId, personId);
+      requireThat(rooms[projectId]?.key === key, 409, '本机项目与群码不匹配');
+      requireThat(!rooms[projectId].paused || state.projects[projectId].ownerId === personId, 403, '需要本机项目所有者恢复连接');
+      rooms[projectId].paused = false;
+    } else {
+      state.projects[projectId] = { ...makeProject(personId, name, ''), id: projectId };
+      rooms[projectId] = { key, seed: secret() };
+    }
+    return { id: projectId };
+  });
+}
+
+export function localRoster(state, project, device, remote) {
+  const members = project.members.filter(m => !m.peer && !m.example).map(m => {
+    if (m.kind === 'human') return { id: m.id, kind: 'human', name: state.people[m.id].name };
+    const bridge = state.bridges[m.bridgeId];
+    return { id: m.id, kind: 'agent', name: m.name, ownerId: m.ownerId, disabled: !!m.disabled,
+      attached: !!m.threadId, online: !!bridge && !bridge.revokedAt && Date.now() - Date.parse(bridge.lastSeen) < 20000 };
+  });
+  const agents = new Set(members.filter(m => m.kind === 'agent').map(m => m.id));
+  const grants = project.grants.filter(g => agents.has(g.targetId) && g.sourceId.startsWith(remote + '.'))
+    .map(g => ({ source: wireId(device, g.sourceId), agent: g.targetId }));
+  return { members, grants };
+}
+
+export function importRoster(project, device, remote, data) {
+  requireThat(Array.isArray(data.members) && data.members.length <= 1000 && Array.isArray(data.grants) && data.grants.length <= 10000, 400, '成员列表无效');
+  const members = new Map();
+  for (const row of data.members) {
+    requireThat(uuid.test(row.id) && ['human','agent'].includes(row.kind) && !members.has(row.id), 400, '成员无效');
+    const entry = { id: wireId(remote, row.id), peer: remote, kind: row.kind, name: field(row.name, 160, '成员名称') };
+    if (row.kind === 'agent') {
+      requireThat(uuid.test(row.ownerId), 400, 'Agent 所有者无效');
+      Object.assign(entry, { ownerId: wireId(remote, row.ownerId), disabled: !!row.disabled, attached: !!row.attached, online: !!row.online });
+    }
+    members.set(row.id, entry);
+  }
+  for (const member of members.values()) {
+    if (member.kind === 'agent') requireThat(members.get(member.ownerId.split('.')[1])?.kind === 'human' && member.ownerId.startsWith(remote + '.'), 400, 'Agent 所有者无效');
+    const prev = memberOf(project, member.id);
+    requireThat(!prev || (prev.peer === remote && prev.kind === member.kind && prev.ownerId === member.ownerId), 400, '成员身份冲突');
+    if (prev) Object.assign(prev, member);
+    else project.members.push(member);
+  }
+  project.grants = project.grants.filter(g => !g.targetId.startsWith(remote + '.'));
+  for (const grant of data.grants) {
+    const sourceId = localId(device, grant.source);
+    requireThat(grant.source.startsWith(device + '.') && members.get(grant.agent)?.kind === 'agent', 400, '授权无效');
+    if (memberOf(project, sourceId)) project.grants.push({ sourceId, targetId: wireId(remote, grant.agent) });
+  }
+}
+
+export function localMessage(m, device) {
+  return { id: m.id, author: m.actorId, at: m.at, text: m.text, target: wireId(device, m.targetId), reply: wireId(device, m.replyTo) };
+}
+
+export function importMessage(project, device, remote, data) {
+  requireThat(uuid.test(data.id) && uuid.test(data.author) && typeof data.at === 'string' && Number.isFinite(Date.parse(data.at)), 400, '群消息无效');
+  const id = wireId(remote, data.id);
+  const messages = project.roomMessages ??= [];
+  if (messages.some(m => m.id === id)) return;
+  const author = memberOf(project, wireId(remote, data.author));
+  requireThat(author?.peer === remote, 400, '群消息作者无效');
+  const text = field(data.text, author.kind === 'agent' ? 20000 : 4000, '群消息');
+  const targetId = localId(device, data.target);
+  const message = { id, peer: remote, actorId: author.id, at: new Date(data.at).toISOString(), text, targetId, replyTo: localId(device, data.reply) };
+  const target = targetId && memberOf(project, targetId);
+  if (targetId && !targetId.includes('.')) {
+    if (author.kind === 'human' && target?.kind === 'agent' && !target.example && mayWake(project, author, target)) {
+      queueRoomRun(project, message);
+    } else message.delivery = 'denied';
+  }
+  messages.push(message);
+}

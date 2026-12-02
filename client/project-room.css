@@ -1,5 +1,7 @@
 .project-room { max-width: 840px; margin: 0 auto; padding-top: 28px; }
 .room-heading, .room-controls { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.room-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.room-heading { flex-wrap:wrap; }
 .room-heading h1 { font:inherit; font-size:clamp(28px,4vw,42px); font-weight:580; line-height:1.2; letter-spacing:-.035em; margin:3px 0 0; }
 .room-heading p, .room-empty, .room-status { color:var(--muted); }
 .room-heading p { font-size:13px; }

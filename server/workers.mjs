@@ -64,7 +64,7 @@ export function handleWorker({ req, path, body, store }) {
               author: state.people[artifact.actorId]?.name || memberOf(project, artifact.actorId)?.name } : null,
             handoffSummary: parent?.summary || null,
           },
-          handoffTargets: run.parentRunId ? [] : project.members.filter(member => !member.example && mayWake(project, target, member))
+          handoffTargets: run.parentRunId ? [] : project.members.filter(member => !member.peer && !member.example && mayWake(project, target, member))
             .map(member => ({ id: member.id, kind: member.kind, name: state.people[member.id]?.name || member.name })),
         };
       }
