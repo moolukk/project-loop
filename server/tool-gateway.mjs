@@ -6,7 +6,7 @@ export function bindingsFor(state, project, agent) {
   return (state.projectTools?.[project.id] || []).filter(server => server.ownerId === agent.ownerId && server.agentIds.includes(agent.id))
     .flatMap(server => server.tools.map(name => {
       const suffix = createHash('sha256').update(server.id + '\0' + name).digest('hex').slice(0, 12);
-      const alias = name.replace(/\W/g, '_').slice(0, 38) + '_' + suffix;
+      const alias = name.replace(/\W/g, '_').slice(0, 30) + '_' + suffix;
       const versionOf = (map, key) => map && Object.hasOwn(map, key) ? map[key] : server.revision;
       const version = versionOf(server.agentVersions, agent.id) + '/' + versionOf(server.toolVersions, name);
       return {alias, name, server, version};
@@ -38,10 +38,9 @@ export async function handleManagedMcp({ req, path, body, store }) {
   const current = () => store.read(scope).bindings;
   if (path.endsWith('/list')) {
     const endpoints = [...new Set(bindings.map(b => b.server.endpoint))];
-    let catalogs;
-    try {
-      catalogs = new Map(await Promise.all(endpoints.map(async url => [url, await catalogFor(url)])));
-    } catch { throw new HttpError(502, 'A local MCP server is unavailable.'); }
+    const settled = await Promise.allSettled(endpoints.map(async url => [url, await catalogFor(url, 2800)]));
+    const catalogs = new Map(settled.filter(item => item.status === 'fulfilled').map(item => item.value));
+    requireThat(!endpoints.length || catalogs.size, 502, 'The assigned MCP services are unavailable.');
     const tools = current().flatMap(({alias, name, server}) => {
       const entry = catalogs.get(server.endpoint)?.find(t => t.name === name && t.readOnly);
       return entry ? [{name: alias, description: entry.description, inputSchema: entry.inputSchema, annotations: {readOnlyHint: true, destructiveHint: false}}] : [];

@@ -87,3 +87,24 @@ test('local discovery rejects unsupported destinations and never follows a redir
   await assert.rejects(catalogFor('http://127.0.0.1:' + server.address().port + '/mcp'));
   assert.equal(requests, 1);
 });
+
+test('an offline tool service does not hide another service assigned to the same agent', async t => {
+  const hub = await harness();
+  t.after(() => hub.close());
+  const {owner, base} = await projectFixture(hub);
+  const pair = await owner.json(base + '/bridges', {name:'Workstation'});
+  await hub.worker(pair.token,'heartbeat',{candidates:[], managedMcp:true});
+  const agent = await owner.json(base + '/agents', {bridgeId:pair.id, name:'Scorekeeper'});
+  const upstreams = [localCatalog(), localCatalog()];
+  await Promise.all(upstreams.map(server => once(server,'listening')));
+  t.after(() => new Promise(resolve => upstreams[0].close(resolve)));
+  for (const server of upstreams) {
+    const endpoint = 'http://127.0.0.1:' + server.address().port + '/mcp';
+    await owner.json(base + '/tools', {name:'Score service', endpoint, tools:['get_score'], agentIds:[agent.id]});
+  }
+  await new Promise(resolve => upstreams[1].close(resolve));
+  await owner.json(base + '/room', {clientId:randomUUID(), text:'Score?', targetId:agent.id});
+  const job = await hub.worker(pair.token,'claim');
+  const catalog = await hub.worker(job.lease,'mcp/list',{runId:job.runId});
+  assert.deepEqual(catalog.tools.map(t => t.name), [job.managedTools[0]]);
+});

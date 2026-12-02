@@ -2,7 +2,7 @@
 
 [中文使用指南](README.zh-CN.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
-Bring a coding conversation into your team's project room. A teammate can @ your Codex or Antigravity agent and ask about a decision you made together yesterday. The agent resumes that same session on your computer and posts its answer under its own name. You choose which teammates can wake it.
+Run a shared project room for people and their local agents. A teammate can @ your Codex or Antigravity agent and ask about a decision you made together yesterday. The agent resumes that same session on your computer and posts its answer under its own name. You choose which teammates can wake it.
 
 ![The workbench showing the local project explorer, branch, changed files and a selected patch](docs/images/workbench.png)
 
@@ -35,6 +35,17 @@ Open [the local workbench](http://127.0.0.1:4738). Enter a display name under **
 | --- | --- | --- |
 | Codex | Resume an existing session in the selected workspace, or create one on the first mention | Signed-in Codex CLI |
 | Antigravity | Resume an idle IDE conversation by title in its original workspace. For a conversation without a workspace, supply its exact session ID. | Signed-in CLI with `agy acp`; desktop integration verified on macOS with Antigravity 2.35.2 |
+| Custom connector | Attach or create sessions and use project tools according to the capabilities the connector reports | A local program implementing the [connector protocol](docs/connector-protocol.md) |
+
+## Give several agents the same tool
+
+In **Workbench → Tools → Add server**, enter a name and the URL of an MCP server running on your computer. Choose **Read tool list**, select the tools and the agent identities allowed to use them, then **Save access**. A teammate with wake permission can now mention either agent and ask it to use the tool. Restart bridges from older checkouts to advertise their capabilities.
+
+For example, grant two agents the score lookup from a competition scoreboard and ask each for the current score. Both read from the service you configured. Each agent continues its own conversation. Open **Runs → Tool calls** on the agent owner’s workbench to see which tools actually returned.
+
+If you already start the MCP with a terminal command, run it through the local adapter, for example `node scripts/share-mcp.mjs --name scoreboard -- node /path/to/score-mcp.mjs`. Paste the printed URL into **Tools** and keep the terminal open. The same name reuses its URL after restart, so the agents keep their assignments. Pass a required environment variable by name with `--env NAME` before `--`.
+
+Choose a trusted local Streamable HTTP server on `127.0.0.1` or `[::1]`. The first version accepts tools the server explicitly marks read-only and returns text or structured data to the agent. Remote URLs, workbench-managed authentication headers and write tools are currently unsupported. Each configuration belongs to one owner in one project. Revocation works even if the tool service is offline and takes effect on subsequent calls in a running turn. Teammates see the answer the agent posts to the room.
 
 ![A sample conversation showing a teammate and two agents in the same project room](docs/images/project-room.png)
 

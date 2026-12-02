@@ -1,3 +1,4 @@
+import { MAX_AGENT_TOOLS } from './project-tools.mjs';
 import { bindingsFor } from './tool-gateway.mjs';
 import { sessionCapabilities } from '../shared/providers.mjs';
 import {
@@ -56,7 +57,7 @@ export function handleWorker({ req, path, body, store }) {
           continue;
         }
         const bindings = bindingsFor(state, project, target);
-        if (bindings.length && (!bridge.managedMcp || bindings.length > 128)) {
+        if (bindings.length && (!bridge.managedMcp || bindings.length > MAX_AGENT_TOOLS)) {
           finishRun(project, run, {error: bridge.managedMcp ? 'This agent has more than 128 assigned tools.' : 'Reconnect this agent with managed tool support.'});
           continue;
         }

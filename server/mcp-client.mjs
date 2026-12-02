@@ -10,10 +10,10 @@ export function validateEndpoint(input) {
 }
 
 const sizeLimit = 2 * 1024 * 1024;
-async function withClient(endpoint, action) {
+async function withClient(endpoint, action, timeoutMs = 10000) {
   const url = validateEndpoint(endpoint);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const client = new Client({name: 'project-loop', version: '1.0.0'});
   const transport = new StreamableHTTPClientTransport(new URL(url), {
     fetch: async (input, options = {}) => {
@@ -62,7 +62,7 @@ export async function catalog(client) {
   throw Error('Too many MCP catalog pages.');
 }
 
-export const catalogFor = endpoint => withClient(endpoint, catalog);
+export const catalogFor = (endpoint, timeoutMs) => withClient(endpoint, catalog, timeoutMs);
 export const discoverTools = async endpoint => (await catalogFor(endpoint)).map(({name, description, readOnly}) => ({name, description, readOnly}));
 
 export function callSelectedTool(endpoint, name, args, authorize) {

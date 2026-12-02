@@ -324,7 +324,7 @@ function People({ project, me, open, selectTask, runAction }) {
     </div>
     <div className="member-group"><h3>{t('Agents', 'Agent')} <span>{agents.length}</span></h3>
       {agents.map(item => <button key={item.id} className="member-row" onClick={() => open({ type: 'member', memberId: item.id })}>
-        <Avatar participant={item} /><span><strong>{item.name}</strong><span>{item.disabled ? t('Disconnected', '已断开') : item.example ? t('Sample session', '示例会话') : item.attached ? t(providerName(item.provider) + ' session', providerName(item.provider) + ' 会话') : t('New session on first request', '首次唤醒时新建会话')}</span></span>
+        <Avatar participant={item} /><span><strong>{item.name}</strong><span>{item.disabled ? t('Disconnected', '已断开') : item.example ? t('Sample session', '示例会话') : item.attached ? (item.provider === 'antigravity' ? t('Antigravity desktop session', 'Antigravity 桌面会话') : t(providerName(item.provider) + ' session', providerName(item.provider) + ' 会话')) : t('New session on first request', '首次唤醒时新建会话')}</span></span>
         <i className={`dot ${item.online ? 'green' : ''}`} title={item.example ? t('Sample run', '示例运行记录') : item.online ? t('Bridge online', '连接器在线') : t('Bridge offline', '连接器离线')} /></button>)}
       <Button variant="dashed" icon={Plus} onClick={() => open({ type: 'agent' })}>{t('Connect an agent', '接入 Agent')}</Button>
     </div>

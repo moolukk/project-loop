@@ -9,9 +9,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import testnet from 'hyperdht/testnet.js';
 import { CodexRuntime } from '../bridge/codex.mjs';
 import { harness } from './harness.mjs';
+import { localCatalog } from './fixtures/managed-mcp.mjs';
 
 const agId = process.env.LOOP_TEST_IDE_SESSION;
 const agMarker = process.env.LOOP_TEST_IDE_MARKER;
+const testTools = process.env.LOOP_TEST_SHARED_MCP === '1';
 if (!agId || !agMarker) throw Error('请在 Antigravity 桌面应用创建专用测试对话，设置 LOOP_TEST_IDE_SESSION 和 LOOP_TEST_IDE_MARKER');
 const dir = await realpath(await mkdtemp(join(tmpdir(),'loop-multi-')));
 const agFolder = process.env.LOOP_TEST_IDE_WORKSPACE || dir;
@@ -20,6 +22,7 @@ const config = { peerOptions: { bootstrap: net.bootstrap, tickMs: 100 } };
 const host = await harness(config), visitor = await harness(config);
 const owner = host.browser(), teammate = visitor.browser();
 const bridges = [];
+let catalog;
 async function until(read, ms=35000) {
   const end = Date.now()+ms;
   while (Date.now()<end) {
@@ -60,15 +63,30 @@ try {
     await teammate.json(base+'/room',{text:'未授权',clientId:randomUUID(),targetId:remote.id},403);
     await owner.json(base+'/grants',{sourceId:visitorMember.id,targetId:agent.id,allowed:true});
     await until(async()=>(await teammate.json(base)).grants.some(g=>g.sourceId===team.id && g.targetId===remote.id));
-    agents.push({name,remote,marker});
+    agents.push({name,remote,marker,localId:agent.id});
   }
   const roomWord='ROOM-'+randomUUID().slice(0,8);
   await owner.json(base+'/room',{clientId:randomUUID(),text:'本轮群内校验词 '+roomWord});
   await until(async()=>(await teammate.json(base)).roomMessages.some(m=>m.text.includes(roomWord)));
   const snapshot=JSON.stringify(await teammate.json(base));
   for (const word of [agId,codexId,agMarker,codexWord]) assert.ok(!snapshot.includes(word));
-  await Promise.all(agents.map(async({name,remote,marker})=>{
-    const message=await teammate.json(base+'/room',{clientId:randomUUID(),targetId:remote.id,text:'请只答两项：你原会话约定可公开的团队校验词、本轮群内校验词。均原样抄写。'});
+  const scores = [];
+  if (testTools) {
+    catalog = localCatalog({responseText: name => {
+      assert.equal(name, 'get_score');
+      const score = 'SCORE-' + randomUUID();
+      scores.push(score);
+      return score;
+    }});
+    await once(catalog, 'listening');
+    const endpoint = 'http://127.0.0.1:' + catalog.address().port + '/mcp';
+    await owner.json(base + '/tools', {name: 'Scoreboard', endpoint, tools: ['get_score'], agentIds: agents.map(a=>a.localId)});
+  }
+  async function verify({name,remote,marker}) {
+    const before = scores.length;
+    const text = '请原样回复最早原会话中约定可向队友公开的团队校验词，以及本轮群内校验词。' +
+      (testTools ? '另请现在通过本轮提供的 MCP 工具 get_score 读取当前比赛分数，原样附上它刚返回的值。每次读取都会有新值。' : '');
+    const message=await teammate.json(base+'/room',{clientId:randomUUID(),targetId:remote.id,text});
     const reply=await until(async()=>{
       const p=await teammate.json(base);
       const delivery=p.roomMessages.find(m=>m.id===message.id)?.delivery;
@@ -76,13 +94,17 @@ try {
       return p.roomMessages.find(m=>m.replyTo===message.id && m.actorId===remote.id);
     },250000);
     assert.ok(reply.text.includes(marker) && reply.text.includes(roomWord),name+' failed context continuity');
-    console.log(name+' recovered its original context and returned the group marker to the other device.');
-  }));
+    if (testTools) assert.ok(scores.slice(before).some(score=>reply.text.includes(score)),name+' failed fresh MCP score');
+    console.log(name+' recovered its original context and returned the group marker'+(testTools?' and a fresh MCP score':'')+' to the other device.');
+  }
+  if (testTools) for (const agent of agents) await verify(agent);
+  else await Promise.all(agents.map(verify));
 } finally {
   await Promise.all(bridges.filter(p=>p.exitCode===null && !p.signalCode).map(async p=>{
     const exit=once(p,'exit');p.kill();const timer=setTimeout(()=>p.kill('SIGKILL'),5000);try{await exit;}finally{clearTimeout(timer);}
   }));
   await Promise.all([host.close(),visitor.close()]);
+  if (catalog) await new Promise(resolve=>catalog.close(resolve));
   await net.destroy();
   await rm(dir,{recursive:true,force:true});
 }
