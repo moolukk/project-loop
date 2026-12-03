@@ -1,0 +1,33 @@
+.workspace .report-label, .report-mention { display:inline-flex; align-items:center; gap:4px; font-size:12px; }
+.report-label { font-weight:600; color:var(--agent-ink); }
+.report-label[data-kind="blocked"], .queue-entry .task-phase[data-phase="受阻"], .explorer-row[data-phase="受阻"] svg { color:var(--human-ink); }
+.report-mention { margin-inline-end:5px; color:var(--agent-ink); }
+.report-mention[data-personal] { color:var(--human-ink); font-weight:650; }
+.report-list { list-style:none; padding:0; margin:0; }
+.report-list li { border-bottom:1px solid var(--line); }
+.report-list button { display:block; position:relative; width:100%; padding:10px 26px 10px 5px; background:transparent; border:0; color:var(--ink); text-align:start; }
+.report-list button:hover { background:var(--surface); }
+.report-meta { display:flex; align-items:center; flex-wrap:wrap; gap:5px 10px; font-size:12px; color:var(--muted); }
+.report-meta strong { font-weight:600; color:var(--agent-ink); }
+.report-meta time { font-size:11px; }
+.report-preview { display:block; margin-block:4px 2px; font-size:13px; line-height:1.5; overflow-wrap:anywhere; white-space:pre-wrap; }
+.report-link-arrow { position:absolute; top:12px; right:4px; color:var(--muted); }
+.task-shared-updates { margin:18px 0; min-width:0; }
+.task-shared-updates header,.task-shared-updates h3,.room-work-reference { display:flex; align-items:center; gap:7px; }
+.task-shared-updates header { flex-wrap:wrap; justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:6px; }
+.task-shared-updates h3 { font-size:14px; font-weight:620; margin:0; }
+.room-work-reference { flex-wrap:wrap; font-size:12px; padding-bottom:4px; }
+.room-work-reference button { border:0; background:none; color:var(--agent-ink); padding:0; text-align:start; overflow-wrap:anywhere; text-decoration:underline; text-underline-offset:2px; }
+.work-nav .mentions-tab { gap:4px; }
+.work-nav .mentions-tab b { color:var(--human-ink); font-size:11px; }
+.workspace .mentions-panel { margin-top:0; }
+.workspace .mentions-panel h1 { display:flex; align-items:center; gap:7px; font-family:inherit; font-size:20px; line-height:1.4; font-weight:600; margin:0; }
+.report-settings label { display:grid; gap:4px; }
+.report-settings label,.report-settings p { margin:8px 0; }
+.report-settings .report-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.report-command { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.report-command code { flex:1 1 25ch; min-width:0; overflow-wrap:anywhere; font-size:12px; }
+.report-settings :is(select,input) { width:100%; }
+@media(max-width:680px) {
+  .work-nav:has(.mentions-tab) { gap:13px; flex-wrap:wrap; }
+}

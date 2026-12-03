@@ -1,5 +1,5 @@
 import { field, hash, id, memberOf, now, projectAccess, requireThat, secret, taskOf } from './store.mjs';
-import { sharedWork } from './shared-reports.mjs';
+import { reportKinds, sharedWork } from './shared-reports.mjs';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -84,7 +84,7 @@ export function handleIdeReport({req, path, body, store}) {
     }
     checkFields(body, ['eventId','kind','text','taskId','mentionIds']);
     requireThat(typeof body.eventId === 'string' && uuid.test(body.eventId), 400, 'A stable event UUID is required.');
-    requireThat(['progress','blocked','ready'].includes(body.kind), 400, 'Unknown progress state.');
+    requireThat(reportKinds.includes(body.kind), 400, 'Unknown progress state.');
     const taskId = Object.hasOwn(body, 'taskId') ? body.taskId : grant.taskId;
     requireThat(taskId === grant.taskId, 403, 'This task is outside the reporting grant.');
     requireThat(taskId || body.kind === 'progress', 400, 'Choose a shared task before changing its state.');

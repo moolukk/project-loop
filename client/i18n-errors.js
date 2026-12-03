@@ -91,6 +91,11 @@ const fields = new Map([
 ]);
 
 const bilingualErrors = new Map([
+  ['Manage reporting on your local workbench.', ['Manage reporting on your local workbench.', '请在本机工作台管理主动汇报权限。']],
+  ['An active pairing to your own local agent session is required.', ['Connect your own local agent session first.', '请先接入你自己的本地 Agent 会话。']],
+  ['Choose a task shared with this project room.', ['Choose a task shared with this project room.', '请选择已经分享到本群的任务。']],
+  ['Reopen the shared task before assigning a reporter.', ['Reopen the shared task before assigning a reporter.', '请先重新打开这项共享任务，再授权 Agent 汇报。']],
+  ['Reopen the task before sharing it.', ['Reopen the task before sharing it.', '请先重新打开任务，再分享到群里。']],
   ['Invalid source message', ['The source message is unavailable in this project.', '当前项目中找不到这条来源消息。']],
   ['Invalid team discovery address', ['Enter a private IPv4 address and port, such as 192.168.1.20:49751.', '请填写内网 IPv4 地址和端口，例如 192.168.1.20:49751。']],
   ['Only the local project owner can change discovery', ['Only the local project owner can change discovery settings.', '只有本机项目所有者可以更改发现设置。']],

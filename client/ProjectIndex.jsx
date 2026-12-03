@@ -4,6 +4,7 @@ import { useLocale } from './i18n.jsx';
 import { providerName } from '../shared/providers.mjs';
 import { ProjectThreads } from './ProjectThreads.jsx';
 import { phaseText, taskPhase } from './Overview.jsx';
+import { workbenchTasks } from './SharedWork.jsx';
 import './project-index.css';
 
 function Group({ label, count, children }) {
@@ -24,6 +25,7 @@ export function ProjectIndex({ project, me, open, overview, selectTask, selected
   const people = project.members.filter(m => m.kind === 'human');
   const memberNames = new Map(people.map(person => [person.id,person.name]));
   const agents = project.members.filter(m => m.kind === 'agent' && !m.disabled);
+  const tasks = workbenchTasks(project);
   const peer = project.peerRoom;
   const peerCount = peer?.connected;
   const sync = !peer ? t('Local workspace','未开启跨设备同步') : peer.paused ? t('Sync paused','本机已暂停同步') :
@@ -49,16 +51,16 @@ export function ProjectIndex({ project, me, open, overview, selectTask, selected
       {project.description && <details className="explorer-description">
         <summary>{t('Project brief','项目说明')}</summary><p>{project.description}</p>
       </details>}
-      <Group label={t('Tasks','任务')} count={project.tasks.length}>
-        {project.tasks.map(task => {
+      <Group label={t('Tasks','任务')} count={tasks.length}>
+        {tasks.map(task => {
           const phase = taskPhase(project,task);
-          const Mark = task.status === 'done' ? Check : phase === '待接手' ? Circle : CircleDot;
+          const Mark = phase === '已验收' ? Check : phase === '待接手' ? Circle : CircleDot;
           return <button key={task.id} className="explorer-row" data-phase={phase} aria-current={selectedTaskId === task.id ? 'page' : undefined}
             aria-label={t('Open task ' + task.title,'打开任务 ' + task.title)} title={task.title + ' · ' + phaseText(phase,t)} onClick={() => goToTask(task.id)}>
             <Mark size={14}/><span>{task.title}</span>
           </button>;
         })}
-        {!project.tasks.length && <button className="explorer-row explorer-subaction" onClick={() => open({type:'task'})}><Plus size={13}/><span>{t('Add first task','添加首个任务')}</span></button>}
+        {!tasks.length && <button className="explorer-row explorer-subaction" onClick={() => open({type:'task'})}><Plus size={13}/><span>{t('Add first task','添加首个任务')}</span></button>}
       </Group>
       <Group label={t('Agent sessions','Agent 会话')} count={agents.length}>
         {agents.map(a => {

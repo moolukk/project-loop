@@ -1,16 +1,22 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, Check, Circle, CircleDashed, CircleDot, Clock3, FileText, GitPullRequest, ListChecks, MessageSquare, Plug, Plus, ScrollText, Search } from 'lucide-react';
+import { ArrowUpRight, Check, Circle, CircleAlert, CircleDashed, CircleDot, Clock3, FileText, GitPullRequest, ListChecks, MessageSquare, Plug, Plus, ScrollText, Search, Share2 } from 'lucide-react';
 import { useLocale } from './i18n.jsx';
 import { ChangesPanel } from './ChangesPanel.jsx';
 import { RunInspector } from './RunInspector.jsx';
 import { ProjectTools } from './ProjectTools.jsx';
+import { workbenchTasks } from './SharedWork.jsx';
 import './project-work.css';
 
-const phases = { 已验收: 'Accepted', 执行中: 'Running', 等待执行: 'Queued', 待验收: 'In review', 进行中: 'In progress', 待接手: 'Unassigned' };
-const stateIcons = { 已验收: Check, 待接手: CircleDashed, 待验收: CircleDot, 等待执行: Clock3 };
+const phases = { 受阻: 'Blocked', 待开始: 'Open', 已验收: 'Accepted', 执行中: 'Running', 等待执行: 'Queued', 待验收: 'In review', 进行中: 'In progress', 待接手: 'Unassigned' };
+const stateIcons = { 受阻: CircleAlert, 已验收: Check, 待接手: CircleDashed, 待验收: CircleDot, 等待执行: Clock3 };
 
 export function taskPhase(project, task) {
-  if (task.status === 'done') return '已验收';
+  const shared = (project.sharedWork || []).find(work => work.id === task.id);
+  if (task.status === 'done' || shared?.accepted) return '已验收';
+  if (shared?.kind === 'blocked') return '受阻';
+  if (shared?.kind === 'ready') return '待验收';
+  if (shared?.kind === 'progress') return '进行中';
+  if (shared?.kind === 'open') return '待开始';
   const runs = project.runs.filter(run => run.taskId === task.id);
   if (runs.some(run => run.status === 'running')) return '执行中';
   if (runs.some(run => run.status === 'queued')) return '等待执行';
@@ -26,14 +32,15 @@ function TaskQueue({ project, me, open, selectTask, who }) {
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const term = query.trim().toLocaleLowerCase();
-  const rows = project.tasks.map((task, index) => ({task, index, phase: taskPhase(project,task)}));
+  const rows = workbenchTasks(project).map((task, index) => ({task, index, phase: taskPhase(project,task)}));
   const visible = rows.filter(({task, index, phase}) => {
-    const matchesFilter = filter === 'all' || (filter === 'mine' ? task.assigneeId === me.id : phase === '待验收');
-    const searchable = [taskNumber(index), task.title, task.assigneeId && who(task.assigneeId)].filter(Boolean);
+    const matchesFilter = filter === 'all' || (filter === 'mine' ? task.assigneeId === me.id : filter === 'blocked' ? phase === '受阻' : phase === '待验收');
+    const searchable = [index < project.tasks.length && taskNumber(index), task.title, task.assigneeId && who(task.assigneeId)].filter(Boolean);
     return matchesFilter && searchable.some(value => value.toLocaleLowerCase().includes(term));
   });
   const deliveries = project.artifacts.filter(item => item.purpose !== 'reference').toReversed();
   const filters = [['all', t('All tasks','全部')], ['mine', t('Assigned to me','我负责')], ['review', t('In review','待验收')]];
+  if (filter === 'blocked' || rows.some(row => row.phase === '受阻')) filters.push(['blocked', t('Blocked','受阻')]);
   return <>
     <div className="queue-controls">
       <div className="queue-filters" role="group" aria-label={t('Filter tasks','筛选任务')}>{filters.map(([value, label]) =>
@@ -46,8 +53,8 @@ function TaskQueue({ project, me, open, selectTask, who }) {
       <ul className="task-list">{visible.map(({task, index, phase}) => {
         const Icon = stateIcons[phase] || Circle;
         return <li key={task.id}><button className="queue-entry" aria-label={task.title} aria-describedby={task.id + '-owner ' + task.id + '-phase'} onClick={() => selectTask(task.id)}>
-          <span className="queue-id">{taskNumber(index)}</span><strong>{task.title}</strong>
-          <span className="queue-owner" id={task.id + '-owner'}>{task.assigneeId ? who(task.assigneeId) : t('Unassigned','未分配')}</span>
+          <span className="queue-id">{index < project.tasks.length ? taskNumber(index) : <Share2 size={13} aria-label={t('Shared task','共享任务')}/>}</span><strong>{task.title}</strong>
+          <span className="queue-owner" id={task.id + '-owner'}>{task.assigneeId ? who(task.assigneeId) : index < project.tasks.length ? t('Unassigned','未分配') : '—'}</span>
           <span className="task-phase" data-phase={phase} id={task.id + '-phase'}><Icon size={13}/>{phaseText(phase,t)}</span></button></li>;
       })}</ul></div> : <p className="desk-placeholder">{rows.length ? t('No matching tasks.','没有匹配的任务。') : t('Create the first task to assign work and review a result.','创建第一个任务，就能分配工作并验收结果。')}</p>}
     <section className="desk-deliveries">
@@ -74,7 +81,7 @@ export function Overview({project, me, open, selectTask, who, enterRoom, local})
     try { sessionStorage.setItem(storageKey, next); } catch {}
   }
   const tabs = [
-    ['tasks', ListChecks, t('Tasks','任务'), project.tasks.length],
+    ['tasks', ListChecks, t('Tasks','任务'), workbenchTasks(project).length],
     ['runs', ScrollText, t('Runs','运行记录'), project.runs.length],
     ['changes', GitPullRequest, t('Changes','Git 变更'), null],
     ...(local ? [['tools', Plug, t('Tools', '工具'), null]] : []),

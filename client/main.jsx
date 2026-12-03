@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, Bell, Check, ChevronDown, ChevronRight,
+  ArrowLeft, ArrowRight, ArrowUpRight, AtSign, Bell, Check, ChevronDown, ChevronRight,
   Code2, Copy, FileText, Folder, GitFork, Link2, ListFilter,
   MessageSquare, Plus, Radio, Terminal, User, UserPlus, Users, X, Zap,
 } from 'lucide-react';
@@ -12,6 +12,8 @@ import { LocaleProvider, LanguageSwitch, formatTime, useLocale } from './i18n.js
 import { Overview, phaseText, taskPhase } from './Overview.jsx';
 import { ProjectIndex } from './ProjectIndex.jsx';
 import { ProjectRoom } from './ProjectRoom.jsx';
+import { MentionsPanel, personalMentions, SharedTaskUpdates, workbenchTasks } from './SharedWork.jsx';
+import { ReporterSettings } from './ReporterSettings.jsx';
 import { DeskPreview } from './DeskPreview.jsx';
 import { Imprint, Wordmark } from './Imprint.jsx';
 import '@fontsource/instrument-serif/latin-400.css';
@@ -209,6 +211,8 @@ function TaskView({ project, task, me, runAction, open, notify, enterRoom }) {
     try { return JSON.parse(sessionStorage.getItem(draftKey)) || {}; } catch { return {}; }
   });
   const [tab, setTab] = useState('output');
+  const [sharing, setSharing] = useState(false);
+  const shared = project.sharedWork?.find(work => work.id === task.id);
   const [message, setMessage] = useState(draft.message || '');
   const [target, setTarget] = useState(draft.target || '');
   const [reference, setReference] = useState(draft.reference ?? 'latest');
@@ -243,6 +247,11 @@ function TaskView({ project, task, me, runAction, open, notify, enterRoom }) {
   return <section className="task-view">
     <div className="task-top"><TaskTitle project={project} task={task} me={me} enterRoom={enterRoom} copyLink={() => notify(writeClipboard(location.href), ['Task link copied.', '已复制任务链接'])} onClaim={claim => runAction(`tasks/${task.id}`, { claim })}
       onEditStatus={() => runAction(`tasks/${task.id}`, { status: task.status === 'done' ? 'open' : 'done' })} /></div>
+    {shared ? <SharedTaskUpdates work={shared} {...{project, me, enterRoom}}/> : task.status !== 'done' && <button className="source-ref" disabled={sharing} onClick={async () => {
+      setSharing(true);
+      try { await runAction('share-task/' + task.id, {}); }
+      finally { setSharing(false); }
+    }}><MessageSquare size={14}/>{t('Share task title and status with room', '向群里分享任务名称和状态')}</button>}
     <div className="task-tabs" role="tablist" aria-label={t('Task details', '任务详情')}>
       <button role="tab" aria-selected={tab === 'output'} onClick={() => setTab('output')}><FileText size={15} /> {t('Runs & deliverables', '运行与交付')} <span>{taskRuns.length + deliveries.length}</span></button>
       <button role="tab" aria-selected={tab === 'discussion'} onClick={() => setTab('discussion')}><MessageSquare size={15} /> {t('Discussion', '讨论')} <span>{notes.length + requests.length}</span></button>
@@ -289,7 +298,7 @@ function TaskView({ project, task, me, runAction, open, notify, enterRoom }) {
   </section>;
 }
 
-function Workbar({ project, me, view, setView, open }) {
+function Workbar({ project, me, view, setView, open, mentions, unread }) {
   const { t } = useLocale();
   const pending = project?.requests.filter(request => request.targetId === me.id && !request.acknowledgedAt).length;
   return <header className="workbar"><div className="bar-inner">
@@ -299,6 +308,8 @@ function Workbar({ project, me, view, setView, open }) {
       <button aria-current={view === 'overview' || view === 'task' ? 'page' : undefined} onClick={() => setView('overview')}>{t('Workbench', '项目概览')}</button>
       <button aria-current={view === 'room' ? 'page' : undefined} onClick={() => setView('room')}>{t('Project room', '群会话')}</button>
       <button aria-current={view === 'activity' ? 'page' : undefined} onClick={() => setView('activity')}>{t('Activity', '活动记录')}</button>
+      {(mentions.length > 0 || view === 'mentions') && <button className="mentions-tab" aria-label={t('Mentions','提到我')} title={unread ? t(`${unread} unread mentions`, `${unread} 条未读点名`) : t('Mentions','提到我')} aria-current={view === 'mentions' ? 'page' : undefined} onClick={() => setView('mentions')}>
+        <AtSign size={14}/>{t('Mentions','提到我')}{unread > 0 && <b aria-hidden="true">{unread}</b>}</button>}
     </nav>}
     <div className="bar-end">
       <LanguageSwitch/>
@@ -518,7 +529,7 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
   </div>;
 }
 
-function MemberDialog({ project, participant, me, runAction }) {
+function MemberDialog({ project, participant, me, runAction, local }) {
   const { t } = useLocale();
   const control = participant.kind === 'agent' ? participant.ownerId === me.id && !participant.example && !participant.disabled : participant.id === me.id;
   const [pending, setPending] = useState(null);
@@ -528,6 +539,7 @@ function MemberDialog({ project, participant, me, runAction }) {
     <div className="member-summary"><Avatar participant={participant} /><div><strong>{participant.name}</strong><p className="muted">
       {participant.kind === 'agent' ? t(`Agent · managed by ${memberName(project, participant.ownerId, t)}`, `Agent · ${memberName(project, participant.ownerId, t)} 管理`) : participant.peer ? t('Teammate’s device', '来自队友的设备') : participant.login ? '@' + participant.login : t('Demo member', '演示成员')}
     </p></div></div>
+    {local && control && participant.kind === 'agent' && participant.attached && !participant.peer && ['codex','antigravity'].includes(participant.provider || 'codex') && <ReporterSettings key={participant.id} project={project} agent={participant}/>}
     <div className="subsection"><h3><Zap size={16} /> {t('Who can send requests', '谁可以发起请求')}</h3>
       <p className="muted">{control ? t('Permissions apply to this project. Revoking permission cancels that member’s queued requests.', '授权仅在这个项目内生效。撤销后，相应的待执行请求会取消。') : t('This member or the agent’s owner can change these permissions.', '该成员或 Agent 的所有者可以调整授权。')}</p>
       {sources.length ? sources.map(source => {
@@ -560,6 +572,17 @@ function Workspace() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [fetching, setFetching] = useState(false);
+  const seenKey = ['loop-read-mentions', projectId, me?.id].join('/');
+  const [seenMentions, setSeenMentions] = useState({});
+  useEffect(() => {
+    function loadSeen() {
+      try { setSeenMentions({key:seenKey, ids:JSON.parse(localStorage.getItem(seenKey) || '[]')}); } catch {}
+    }
+    function sync(event) { if (event.key === seenKey) loadSeen(); }
+    loadSeen();
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [seenKey]);
   const [invite, setInvite] = useState(() => sessionStorage.getItem('loop-invite'));
 
   useEffect(() => {
@@ -597,7 +620,7 @@ function Workspace() {
     if (pane === 'room' && typeof messageId === 'string' && messageId) url.hash = 'message=' + encodeURIComponent(messageId);
     else if (push || pane !== 'room' || url.searchParams.get('project') !== id) url.hash = '';
     url.searchParams.delete('login');
-    for (const [key, value] of Object.entries({ project: id, task, view: ['activity','room'].includes(pane) ? pane : '' })) {
+    for (const [key, value] of Object.entries({ project: id, task, view: ['activity','room','mentions'].includes(pane) ? pane : '' })) {
       if (value) url.searchParams.set(key, value);
       else url.searchParams.delete(key);
     }
@@ -613,13 +636,21 @@ function Workspace() {
     setView(pane);
   }
 
+  const markMentionsRead = useCallback(messageIds => {
+    let previous = seenMentions.key === seenKey && Array.isArray(seenMentions.ids) ? seenMentions.ids : [];
+    try { previous = JSON.parse(localStorage.getItem(seenKey) || '[]'); } catch {}
+    const ids = [...new Set([...(Array.isArray(previous) ? previous : []), ...messageIds])];
+    setSeenMentions({key:seenKey, ids});
+    try { localStorage.setItem(seenKey, JSON.stringify(ids)); } catch {}
+  }, [seenKey, seenMentions]);
+
   function enterRoom(messageId) {
     showLocation(projectId, 'room', '', true, typeof messageId === 'string' ? messageId : undefined);
   }
   function selectProject(id) { showLocation(id, 'overview'); }
   function paneFrom(params) {
     const view = params.get('view');
-    return ['activity','room'].includes(view) ? view : 'overview';
+    return ['activity','room','mentions'].includes(view) ? view : 'overview';
   }
 
   useEffect(() => {
@@ -726,7 +757,11 @@ function Workspace() {
   if (!config) return <div className="boot"><Logo /><LanguageSwitch/><p role="status">{feedback(error, locale, t) || t('Loading workspace…', '正在加载工作台…')}</p></div>;
   if (!me) return <Login config={config} onLogin={login} error={error} invited={Boolean(invite && sessionStorage.getItem('loop-invite') === invite)} />;
   const current = project?.id === projectId ? project : null;
+  const mentions = current ? personalMentions(current, me.id) : [];
+  const seen = new Set(seenMentions.key === seenKey && Array.isArray(seenMentions.ids) ? seenMentions.ids : []);
+  const unread = mentions.filter(m => !seen.has(m.messageId)).length;
   const task = current?.tasks.find(item => item.id === taskId);
+  const shared = current?.sharedWork?.find(item => item.id === taskId);
   const desk = new URLSearchParams(location.search).get('desk');
   let dialog;
   if (modal?.type === 'project') dialog = <Modal title={t('Create project', '创建项目')} close={close}>
@@ -794,7 +829,7 @@ function Workspace() {
   </Modal>;
   if (current && modal?.type === 'member') {
     const participant = member(current, modal.memberId);
-    if (participant) dialog = <Modal title={t('Member permissions', '成员与授权')} close={close}><MemberDialog project={current} participant={participant} me={me} runAction={action} /></Modal>;
+    if (participant) dialog = <Modal title={t('Member permissions', '成员与授权')} close={close}><MemberDialog local={config.peerCapable} project={current} participant={participant} me={me} runAction={action} /></Modal>;
   }
   if (current && modal?.type === 'artifact') {
     const output = modal.artifact;
@@ -817,15 +852,20 @@ function Workspace() {
     <People project={current} me={me} open={open} selectTask={id => { close(); selectTask(id); }} runAction={action}/>
   </Modal>;
   return <div className="workspace">
-    <Workbar project={current} me={me} view={view} setView={pane => showLocation(projectId, pane)} open={open}/>
+    <Workbar mentions={mentions} unread={unread} project={current} me={me} view={view} setView={pane => showLocation(projectId, pane)} open={open}/>
     <div className={current ? "work-column desk-spread" : "work-column"}>
       {current && <ProjectIndex project={current} me={me} open={open} selectTask={selectTask} selectedTaskId={view === 'task' ? taskId : null} overview={view === 'overview' && desk !== 'relay' && desk !== 'proof'}/>}
       <main className="work">
-        {current ? view === 'room' ? <ProjectRoom key={me.id+projectId} project={current} me={me} runAction={action} open={open}/> :
+        {current ? view === 'room' ? <ProjectRoom key={me.id+projectId} project={current} me={me} runAction={action} open={open} selectTask={selectTask} readMentions={seen} markMentionsRead={markMentionsRead}/> :
+          view === 'mentions' ? <MentionsPanel reports={mentions} project={current} me={me} enterRoom={enterRoom}/> :
           view === 'activity' ? <Activity project={current} selectTask={selectTask} /> :
-          view === 'task' && task ? <><div className="task-path"><button onClick={() => showLocation(projectId, 'overview')}><ArrowLeft size={14}/>{current.name}</button>
-            <label>{t('Switch task', '切换任务')}<ChevronDown size={13}/><select aria-label={t('Switch task', '切换任务')} value={task.id} onChange={e => selectTask(e.target.value)}>{current.tasks.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label></div>
-            <TaskView enterRoom={enterRoom} notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /></> :
+          view === 'task' && (task || shared) ? <><div className="task-path"><button onClick={() => showLocation(projectId, 'overview')}><ArrowLeft size={14}/>{current.name}</button>
+            <label>{t('Switch task', '切换任务')}<ChevronDown size={13}/><select aria-label={t('Switch task', '切换任务')} value={taskId} onChange={e => selectTask(e.target.value)}>{workbenchTasks(current).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label></div>
+            {task ? <TaskView enterRoom={enterRoom} notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /> :
+              <section className="task-view"><div className="task-top"><div className="status-line"><span className="task-number">{t('Shared task','共享任务')}</span>
+                <span className="tag">{phaseText(taskPhase(current,shared),t)}</span></div><h1>{shared.title}</h1></div>
+                <SharedTaskUpdates work={shared} project={current} me={me} enterRoom={enterRoom}/>
+              </section>}</> :
           (desk === 'relay' || desk === 'proof') ? <DeskPreview key={projectId} mode={desk} project={current} who={id => memberName(current, id, t)} open={open} selectTask={selectTask}/> :
           <Overview local={config.peerCapable} enterRoom={enterRoom} key={projectId} who={id => memberName(current, id, t)} me={me} project={current} open={open} selectTask={selectTask} /> :
           <section className="overview empty-project"><Folder size={25} /><h1>{fetching || projectId ? t('Loading project…', '正在载入项目…') : t('Create your first project', '创建你的第一个项目')}</h1>

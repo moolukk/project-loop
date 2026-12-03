@@ -4,6 +4,7 @@ import { formatTime, useLocale } from './i18n.jsx';
 import { localizeError } from './i18n-errors.js';
 import { roomAgentLabels, roomMention } from './room-mentions.js';
 import { RoomConnection } from './RoomConnection.jsx';
+import { MentionNames, ReportLabel } from './SharedWork.jsx';
 import './project-room.css';
 
 const deliveryLabels = {
@@ -22,7 +23,7 @@ const fresh = () => ({ text:'', targetId:'', clientId:crypto.randomUUID() });
 const messageFromLocation = () => new URLSearchParams(location.hash.slice(1)).get('message') || '';
 const anchorFor = id => 'room-message-' + id;
 
-export function ProjectRoom({ project, me, runAction, open }) {
+export function ProjectRoom({ project, me, runAction, open, selectTask, readMentions, markMentionsRead }) {
   const { t,locale } = useLocale();
   const storageKey = ['loop-room',project.id,me.id].join('/');
   const [draft, setDraft] = useState(() => {
@@ -76,6 +77,29 @@ export function ProjectRoom({ project, me, runAction, open }) {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    const unread = messages.filter(m => m.report?.mentionIds?.includes(me.id) && !readMentions.has(m.id));
+    if (!unread.length) return;
+    const observer = new IntersectionObserver(entries => {
+      if (document.visibilityState !== 'visible') return;
+      const visible = entries.filter(entry => entry.isIntersecting && entry.intersectionRect.height >= Math.min(24,entry.boundingClientRect.height));
+      if (visible.length) markMentionsRead(visible.map(entry => entry.target.dataset.messageId));
+    }, {root:log.current, threshold:[0, 0.25, 0.5, 1]});
+    function observe() {
+      observer.disconnect();
+      if (document.visibilityState === 'visible') unread.forEach(m => {
+        const article = document.getElementById(anchorFor(m.id));
+        if (article) observer.observe(article);
+      });
+    }
+    observe();
+    document.addEventListener('visibilitychange',observe);
+    return () => {
+      document.removeEventListener('visibilitychange',observe);
+      observer.disconnect();
+    };
+  }, [messages, me.id, readMentions, markMentionsRead]);
+
   function edit(changes) {
     setError('');
     setDraft(d=>({...d,...changes,clientId:crypto.randomUUID()}));
@@ -104,8 +128,10 @@ export function ProjectRoom({ project, me, runAction, open }) {
         const author=members.get(m.actorId), agent=author?.kind==='agent', run=runs.get(m.runId);
         const mine = m.actorId === me.id || (agent && author.ownerId === me.id);
         const parent=byId.get(m.replyTo);
+        const workId = m.report?.taskId || m.taskShare?.taskId || m.taskReview?.taskId;
+        const work = workId && project.sharedWork?.find(item => item.id === workId);
         const deliveryLabel=deliveryLabels[run?.status || m.delivery];
-        return <article className="room-message" id={anchorFor(m.id)} tabIndex={-1} data-linked={linkedId === m.id || undefined} data-side={mine ? 'mine' : 'theirs'} data-author={agent ? 'agent' : 'human'} key={m.id}>
+        return <article className="room-message" id={anchorFor(m.id)} data-message-id={m.id} tabIndex={-1} data-linked={linkedId === m.id || undefined} data-side={mine ? 'mine' : 'theirs'} data-author={agent ? 'agent' : 'human'} key={m.id}>
           <span className={'avatar sm '+(agent?'agent':'human')} aria-hidden="true">{agent?<Code2 size={15}/>:Array.from(author?.name || t('Member','人'))[0]}</span>
           <div className="message-body">
             <header><strong>{labelFor(m.actorId) || t('Project member','项目成员')}</strong>{agent && <small>{mine ? t('Your agent','你的 Agent') : 'Agent'}</small>}<time dateTime={m.at}>{formatTime(m.at,locale)}</time>
@@ -113,7 +139,14 @@ export function ProjectRoom({ project, me, runAction, open }) {
             </header>
             <div className="message-bubble">
               {parent && <span className="room-quote">{labelFor(parent.actorId) || t('Project member','项目成员')} · {parent.text}</span>}
-              <p>{m.targetId && <b>@{labelFor(m.targetId)} </b>}{m.text}</p>
+              {(m.report || work) && <div className="room-work-reference">
+                {m.taskShare && <span>{t('Shared task','分享了任务')}</span>}
+                {m.taskReview && <span>{m.taskReview.accepted ? t('Accepted task','验收了任务') : t('Reopened task','重新打开了任务')}</span>}
+                {m.report && <ReportLabel kind={m.report.kind}/>}
+                {work && <button onClick={() => selectTask(work.id)}>{work.title}</button>}
+              </div>}
+              {(!(m.taskShare || m.taskReview) || !work) && <p>{m.targetId && <b>@{labelFor(m.targetId)} </b>}{m.text}</p>}
+              <MentionNames ids={m.report?.mentionIds} members={project.members} me={me}/>
             </div>
             {deliveryLabel && <small className="room-status">{run?.error ? localizeError(run.error,locale) : t(...deliveryLabel)}</small>}
           </div>
