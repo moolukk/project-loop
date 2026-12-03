@@ -9,7 +9,12 @@ try {
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
-  if (process.argv.includes('--open') && process.platform === 'darwin') {
+  if (process.argv.includes('--open') && process.platform === 'win32') {
+    const { openWindowsWorkbench } = await import('./windows-window.mjs');
+    const link = new URL(data.url);
+    if (link.origin !== origin.origin) throw new Error('登录链接与本机工作台地址不一致。');
+    await openWindowsWorkbench(link.href);
+  } else if (process.argv.includes('--open') && process.platform === 'darwin') {
     const { execFileSync } = await import('node:child_process');
     execFileSync('open', [data.url]);
     console.log('已向浏览器打开一次性 GitHub 登录页面。');

@@ -80,7 +80,7 @@ export function createHub(config, store = openStore(config.storePath)) {
       if (path === '/api/me' && req.method === 'GET') {
         const person = personFor(store, req);
         return send(200, { person: person ? publicPerson(person) : null,
-          desktopHandoff: directLocal, peerCapable: local(), demo: Boolean(config.demo), github: Boolean(config.oauth), localGithub: Boolean(config.localKey) });
+          desktopHandoff: directLocal, windowsPortable: directLocal && config.windowsPortable === true, peerCapable: local(), demo: Boolean(config.demo), github: Boolean(config.oauth), localGithub: Boolean(config.localKey) });
       }
       if (path.startsWith('/auth/desktop/')) requireThat(directLocal, 403, 'Desktop sign-in requires a local connection.');
       if (path.startsWith('/auth/')) {
@@ -192,7 +192,7 @@ function readLocalKey(path) {
   return readFileSync(path, 'utf8').trim();
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+export function startLocalHub({windowsPortable = false} = {}) {
   const port = Number(process.env.PORT || 4738);
   const host = process.env.LOOP_HOST || '127.0.0.1';
   const base = new URL(process.env.LOOP_ORIGIN || `http://127.0.0.1:${port}`);
@@ -207,6 +207,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   } : null;
   const demo = loopback && process.env.LOOP_DEMO === '1';
   const bootstrap = process.env.LOOP_PEER_BOOTSTRAP?.split(',').map(s => s.trim()).filter(Boolean);
-  const server = createHub({ base, demo, oauth, localKey, peerOptions: { bootstrap }, storePath: resolve(process.env.LOOP_STORE || '.loop/state.json') });
-  server.listen(port, host, () => console.log(`Project Loop · ${base.origin}`));
+  const server = createHub({ base, demo, oauth, localKey, windowsPortable, peerOptions: { bootstrap }, storePath: resolve(process.env.LOOP_STORE || '.loop/state.json') });
+  return server.listen(port, host, () => console.log(`Project Loop · ${base.origin}`));
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  startLocalHub();
 }

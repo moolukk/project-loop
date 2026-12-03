@@ -8,7 +8,13 @@ export async function harness(options = {}, store) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   config.base = new URL(`http://127.0.0.1:${server.address().port}`);
-  const origin = config.base.origin;
+  return httpHarness(config.base.origin, async () => {
+    await server.closePeers();
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  });
+}
+
+export function httpHarness(origin, close) {
   const raw = (path, options) => fetch(origin + path, { redirect: 'manual', ...options });
 
   function browser(cookies = new Map()) {
@@ -49,10 +55,7 @@ export async function harness(options = {}, store) {
     }), status);
   }
 
-  return {
-    browser, worker, raw, origin,
-    close: async () => { await server.closePeers(); await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())); },
-  };
+  return {browser, worker, raw, origin, close};
 }
 
 async function check(response, status) {

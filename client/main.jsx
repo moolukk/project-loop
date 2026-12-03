@@ -157,8 +157,8 @@ function Login({ config, onLogin, error, invited }) {
         {config.localGithub && nativeMac && <a className="button primary" href="projectloop-action:github-login"><GitFork size={17}/>{t('Sign in with GitHub', '使用 GitHub 登录')}</a>}
         {config.localGithub && !nativeMac && <div className="local-instructions">
           <div><Terminal size={16} /> {config.github ? t('Or use the GitHub CLI on this device', '或使用本机 GitHub CLI') : t('Sign in with your local GitHub account', '使用本机 GitHub 登录')}</div>
-          <p>{t('Run this in the Project Loop repository', '在 Project Loop 仓库目录打开终端，运行')}</p>
-          <code>npm run login -- --open</code>
+          <p>{config.windowsPortable ? t('Sign in with gh, then double-click this file in your Project Loop folder', '登录本机 GitHub CLI 后，双击解压目录中的文件') : t('Run this in the Project Loop repository', '在 Project Loop 仓库目录打开终端，运行')}</p>
+          <code>{config.windowsPortable ? 'GitHub Login.cmd' : 'npm run login -- --open'}</code>
         </div>}
         {nativeMac && config.desktopHandoff && <a className="button" href="projectloop-action:open-workspace">{t('Open workspace link…', '打开工作台链接…')}</a>}
         {config.demo && <form className="login-form" onSubmit={async event => {

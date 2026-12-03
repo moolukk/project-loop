@@ -6,7 +6,9 @@ import { selectOption } from './select-field.mjs';
 
 const network = await testnet(3);
 const options = {peerOptions:{tickMs:65,bootstrap:network.bootstrap}};
-const [a,b] = await Promise.all([harness(options),harness(options)]);
+const launch = process.env.LOOP_WINDOWS_BUNDLE ? (await import('./windows-bundle.mjs')).packagedWorkbench : harness;
+const a = await launch(options);
+const b = await launch(options);
 const errors = [];
 let browser;
 const button = (scope,name) => scope.getByRole('button',{name,exact:true});

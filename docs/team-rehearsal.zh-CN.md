@@ -4,7 +4,9 @@
 
 ## 安装同一版本
 
-两人都打开[仓库](https://github.com/moolukk/project-loop)，使用同一个提交。首次安装需要 Git 和 Node.js 24 或更高版本。
+如果一人用 Mac，一人用 Windows，两人使用同一版本即可。Windows x64 队友解压便携包，双击 **Start Project Loop.cmd**，输入显示名登录后直接进行下方的进群联调。要运行 Agent 配对指令，在解压目录双击 **Project Terminal.cmd**。
+
+选择从源码安装时，两人都打开[仓库](https://github.com/moolukk/project-loop)，使用同一个提交。首次安装需要 Git 和 Node.js 24 或更高版本。
 
 ```sh
 git clone https://github.com/moolukk/project-loop.git

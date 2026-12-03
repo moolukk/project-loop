@@ -33,5 +33,22 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm.cmd ci
-      - run: npm.cmd run build
+      - run: npm.cmd run desktop:win
       - run: node test/browser-git.mjs
+      - name: Test two extracted Windows workbenches in Edge
+        shell: pwsh
+        run: |
+          $archive = (Get-ChildItem build/windows/Project-Loop-*-Windows-x64.zip).FullName
+          $folder = Join-Path $env:RUNNER_TEMP 'Project Loop package test'
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          tar.exe -xf $archive -C $folder
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:LOOP_WINDOWS_BUNDLE = Join-Path $folder 'Project Loop'
+          $env:LOOP_BROWSER_CHANNEL = 'msedge'
+          node test/browser-collaboration.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Project-Loop-Windows-x64
+          path: build/windows/Project-Loop-*-Windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0

@@ -24,7 +24,8 @@
     "test:peer-live": "node --env-file-if-exists=.env test/peer-live.mjs",
     "test:browser": "node test/browser.mjs && node test/browser-git.mjs && node test/browser-tools.mjs && node test/browser-report.mjs && node test/browser-collaboration.mjs",
     "test:ide-report-live": "node test/ide-report-live.mjs --native --natural",
-    "desktop:mac": "bash scripts/build-macos.sh"
+    "desktop:mac": "bash scripts/build-macos.sh",
+    "desktop:win": "npm run build && node scripts/build-windows.mjs"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.3.0",

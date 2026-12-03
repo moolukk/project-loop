@@ -22,6 +22,14 @@ defaults write org.projectloop.desktop workspaceDirectory "$PWD/.loop"
 
 To continue a browser project with the same identity, open **My account → Create Mac sign-in link** in the local workbench. In the app press **⌘O** and paste the link within two minutes. The link signs you in personally and is single-use. The desktop GitHub button uses the Mac's signed-in `gh` account. Your teammates can install their own copy and pair with the project room code.
 
+## Windows portable app
+
+On an Intel or AMD x64 PC, extract `Project-Loop-*-Windows-x64.zip` and double-click **Start Project Loop.cmd**. The package includes Node and the local service. It opens the workbench in an Edge app window, or the default browser when Edge is unavailable. Keep the launch terminal open during collaboration. Data stays in `%LOCALAPPDATA%\Project Loop` across package upgrades.
+
+Choose a demo profile and enter your teammate's room code, or sign in through `gh auth login` and then double-click **GitHub Login.cmd**. For agent or Git pairing commands, open **Project Terminal.cmd**. Install the corresponding agent or Git on that computer.
+
+Download **Project-Loop-Windows-x64** from a successful [GitHub Actions build](https://github.com/moolukk/project-loop/actions/workflows/check.yml) and extract the outer artifact to get the portable ZIP. To build it on Windows x64, run `npm.cmd ci` and `npm.cmd run desktop:win`.
+
 ## Try it locally
 
 Install Node.js 24 or later, then run:

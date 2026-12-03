@@ -20,6 +20,14 @@ defaults write org.projectloop.desktop workspaceDirectory "$PWD/.loop"
 
 要沿用网页中的身份和项目，在本机网页打开 **我的账户 → 生成 Mac 登录链接**，复制链接，在应用按 **⌘O** 粘贴。链接两分钟内有效，仅供本人使用一次。桌面端的 GitHub 登录按钮使用本机已登录的 `gh`。队友可分别安装，用项目群码连接各自的工作台。
 
+## Windows 便携版
+
+Intel 或 AMD 的 64 位 Windows 电脑可以解压 `Project-Loop-*-Windows-x64.zip`，双击 **Start Project Loop.cmd**。程序内置 Node 和本地服务，优先使用 Edge 的独立窗口，也可以用默认浏览器。比赛期间保持启动终端开着。数据保存在 `%LOCALAPPDATA%\Project Loop`，更新时可以将新版本解压到另一个目录。
+
+用演示身份进入后点「输入群码」，即可和 Mac 队友加入同一项目。使用 GitHub 身份时，先在本机运行 `gh auth login`，再双击 **GitHub Login.cmd**。需要接入本机 Agent 或 Git 仓库时，双击 **Project Terminal.cmd**，在打开的 PowerShell 中运行配对指令。相应的 Agent 或 Git 需已在本机安装。
+
+在 [GitHub Actions](https://github.com/moolukk/project-loop/actions/workflows/check.yml) 中打开成功的构建，下载产物 **Project-Loop-Windows-x64**，解开外层即可取出便携包。在 Windows x64 上从源码打包可运行 `npm.cmd ci` 和 `npm.cmd run desktop:win`。
+
 ## 本机运行
 
 需要 Node.js 24 或以上。GitHub 登录使用本机 `gh`。接入 Codex 使用已登录的 Codex CLI；接入 Antigravity 桌面会话需要已登录且支持 `agy acp` 的 Antigravity CLI。
