@@ -14,7 +14,7 @@
 }
 .desk-preview { --rule: var(--line); padding-bottom: 24px; }
 .edition-head { display: flex; align-items: end; justify-content: space-between; gap: 25px; padding: 32px 0 28px; }
-.edition-head h1 { margin: 0; font-size: clamp(28px,3.2vw,48px); line-height: 1.1; font-weight: 590; letter-spacing: -.044em; }
+.edition-head h1 { margin: 0; font-size: clamp(28px,3.2vw,48px); line-height: 1.1; font-weight: 590; }
 .edition-modes { flex-shrink: 0; display: inline-flex; padding: 3px; border-radius: 30px; background: var(--surface); }
 .edition-modes a { display: inline-block; padding: 6px 13px; font-size: 12px; color: var(--quiet); border-radius: 30px; white-space: nowrap; text-decoration: none; }
 .edition-modes a[aria-current] { background: var(--ink); color: var(--canvas); font-weight: 550; }
@@ -37,7 +37,7 @@
 .route-plate { position: relative; color:var(--ink); border-top:1px solid var(--line); }
 .plate-heading { padding:22px 0 0; }
 .plate-task-title { max-width: 100%; padding: 0; text-align: left; justify-content: start; gap: 12px; margin: 9px 0 0; color: inherit; }
-.workspace .plate-task-title h2 { color: inherit; font-size: clamp(25px,3.45vw,48px); line-height: 1.2; font-weight: 570; letter-spacing: -.043em; }
+.workspace .plate-task-title h2 { color: inherit; font-size: clamp(25px,3.45vw,48px); line-height: 1.2; font-weight: 570; }
 .plate-task-title svg { flex: 0 0 auto; opacity: .74; }
 .relay-route { position: relative; margin: 9px 12px 0; height: clamp(175px,17vw,235px); }
 .relay-route canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -66,7 +66,7 @@
 .proof-folio { position: relative; min-width: 0; padding-bottom: 6px; }
 .proof-folio::before { position: absolute; content: ""; inset: 5px 3px 2px; background: #c3bca9; transform: rotate(.65deg); box-shadow: 2px 5px 14px #1b17191c; }
 .proof-paper { position: relative; color-scheme: light; background: #f3e8cd; color: #322d27; padding: clamp(23px,4vw,53px); min-height: 365px; box-shadow: 0 1px 5px #201e1945; }
-.workspace .proof-paper h2 { color: #292823; font-size: clamp(29px,3.3vw,48px); line-height: 1.25; letter-spacing: -.04em; font-weight: 580; margin: 4px 0 8px; }
+.workspace .proof-paper h2 { color: #292823; font-size: clamp(29px,3.3vw,48px); line-height: 1.25; font-weight: 580; margin: 4px 0 8px; }
 .paper-byline { display: flex; gap: 7px; align-items: baseline; font-size: 13px; color: #635a4a; }
 .proof-text { margin: 22px 0 9px;  white-space: pre-wrap; overflow-wrap: anywhere; font-size: clamp(15px,1.4vw,18px); line-height: 1.95; }
 .proof-margin { min-width: 0; padding: 3px 0; }
@@ -74,7 +74,6 @@
 .workspace .margin-section h3 { color: var(--quiet); font-size: 12px; font-weight: 550; }
 .doc-picker { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 7px; margin-top: 8px; }
 .doc-picker strong { font-size: 14px; font-weight: 570; overflow-wrap: anywhere; }
-.doc-picker select { position: absolute; cursor: pointer; inset: 0; width: 100%; opacity: 0; }
 .doc-picker:focus-within { outline: 2px solid var(--agent-ink); }
 .pencil-note { padding-inline-start: 12px; border-inline-start: 3px solid var(--human-ink); }
 .pencil-note > p { font-size: 15px; line-height: 1.75; margin-top: 8px; white-space: pre-wrap; }

@@ -73,18 +73,19 @@ export function createHub(config, store = openStore(config.storePath)) {
         requireThat(terminalLogin || req.headers.origin === config.base.origin, 403, '请求来源与工作台地址不一致');
       }
       const path = url.pathname;
-      if (path === '/api/me' && req.method === 'GET') {
-        const person = personFor(store, req);
-        return send(200, { person: person ? publicPerson(person) : null,
-          peerCapable: local(), demo: Boolean(config.demo), github: Boolean(config.oauth), localGithub: Boolean(config.localKey) });
-      }
-      if (path.startsWith('/auth/')) {
-        return await handleAuth({ req, res, url, path: `${req.method} ${path}`, body: await jsonBody(req), send, store, config });
-      }
       const localRequest = local() && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
         && !req.headers.forwarded && !req.headers['x-forwarded-for'] && !req.headers['x-real-ip'];
       const requireLocalGit = () => requireThat(localRequest, 403, 'git_local_only');
       const directLocal = localRequest && !Object.keys(req.headers).some(key => key.startsWith('x-forwarded-'));
+      if (path === '/api/me' && req.method === 'GET') {
+        const person = personFor(store, req);
+        return send(200, { person: person ? publicPerson(person) : null,
+          desktopHandoff: directLocal, peerCapable: local(), demo: Boolean(config.demo), github: Boolean(config.oauth), localGithub: Boolean(config.localKey) });
+      }
+      if (path.startsWith('/auth/desktop/')) requireThat(directLocal, 403, 'Desktop sign-in requires a local connection.');
+      if (path.startsWith('/auth/')) {
+        return await handleAuth({ req, res, url, path: `${req.method} ${path}`, body: await jsonBody(req), send, store, config });
+      }
       if (path.startsWith('/worker/report/')) {
         requireThat(directLocal && !req.headers.origin && !req.headers['sec-fetch-site'], 403, 'Reporting requires a local IDE connection.');
         return send(200, handleIdeReport({req, path, body:await jsonBody(req), store}));

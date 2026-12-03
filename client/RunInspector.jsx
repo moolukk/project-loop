@@ -1,3 +1,4 @@
+import { SelectField } from './SelectField.jsx';
 import React, { useState } from 'react';
 import { ArrowUpRight, Check, CircleAlert, Clock3, FileText, ListFilter, MessageSquare, Radio } from 'lucide-react';
 import { useLocale, formatTime } from './i18n.jsx';
@@ -26,9 +27,9 @@ export function RunInspector({project, who, open, selectTask, enterRoom}) {
   const time = stamp => formatTime(stamp,locale);
   const firstTask = project.tasks.find(item => item.status !== 'done');
   return <section className="run-inspector">
-    <div className="run-tools"><label><ListFilter size={15}/>{t('Status','运行状态')}<select value={filter} onChange={event => setFilter(event.target.value)}>
+    <div className="run-tools"><label><ListFilter size={15}/>{t('Status','运行状态')}<SelectField aria-label={t('Status', '运行状态')} value={filter} onValueChange={setFilter}>
       <option value="all">{t('All runs','全部运行')}</option>{Object.entries(states).map(([key,[en,zh]]) =>
-        <option key={key} value={key}>{t(en,zh)}</option>)}</select></label></div>
+        <option key={key} value={key}>{t(en,zh)}</option>)}</SelectField></label></div>
     {!run ? <div className="desk-placeholder">{project.runs.length ? t('No runs have this status.','没有此状态的运行。') : <>
       <p>{t('Request an agent from a task or mention one in the room to start a run.','在任务或群会话中请求 Agent 后，可以在这里查看执行过程。')}</p>
       <button className="desk-inline" onClick={firstTask ? () => selectTask(firstTask.id) : () => enterRoom()}>{firstTask ? t('Open task','打开任务') : t('Open room','进入群会话')}<ArrowUpRight size={13}/></button></>}</div> :

@@ -1,0 +1,60 @@
+.workspace {
+  --ui-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+  --field-size: 14px;
+  --label-size: 13px;
+  --control-radius: 8px;
+  font-family: var(--ui-font);
+  letter-spacing: normal;
+}
+.workspace :is(button, label, input, textarea, h1, h2, h3):not(.wordmark) {
+  letter-spacing: normal;
+}
+.workspace .dialog-form { gap: 16px; }
+.workspace .dialog-form label { gap: 6px; font-size: var(--label-size); font-weight: 550; line-height: 1.45; }
+.workspace .modal-title h2 { font-size: 20px; line-height: 1.3; font-weight: 620; }
+.workspace .dialog-form :is(input:not([type=checkbox],[type=radio]),textarea,.button),
+.workspace .modal .button { font-size: var(--field-size); line-height: 1.45; font-weight: 450; }
+.workspace .dialog-form :is(input:not([type=checkbox],[type=radio]),textarea) { padding: 8px 11px; border-radius: var(--control-radius); }
+.workspace .select-trigger, .select-menu {
+  font: 450 var(--field-size)/1.45 var(--ui-font);
+  letter-spacing: normal;
+  text-align: start;
+  color: var(--ink);
+}
+.workspace .select-trigger {
+  appearance: none; display: inline-flex; align-items: center; justify-content: space-between;
+  gap: 12px; min-width: 0; max-width: 100%; min-height: 36px; padding: 7px 10px;
+  border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--canvas);
+  cursor: pointer;
+}
+.select-trigger > svg { flex: none; color: var(--muted); }
+.select-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.workspace .select-trigger:hover:not(:disabled) { border-color: var(--quiet); }
+.workspace .select-trigger:is(:focus-visible,[data-state=open]) {
+  outline: 2px solid var(--agent-ink); outline-offset: 1px;
+}
+.workspace .select-trigger:disabled { opacity: .55; cursor: default; }
+.workspace [data-radix-popper-content-wrapper] { z-index: 30; }
+.select-menu {
+  width: max-content; min-width: var(--radix-select-trigger-width);
+  max-width: var(--radix-select-content-available-width); max-height: var(--radix-select-content-available-height);
+  background: var(--surface-up); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 6px 22px #19171323; overflow: hidden; z-index: 30;
+}
+.select-list { padding: 4px; }
+.select-item {
+  display: flex; justify-content: space-between; align-items: center; gap: 14px;
+  min-height: 32px; padding: 6px 9px; border-radius: 6px; outline: none;
+  cursor: pointer; overflow-wrap: anywhere; user-select: none;
+}
+.select-item[data-highlighted] { background: var(--surface); }
+.select-item[data-disabled] { color: var(--quiet); opacity: .6; cursor: default; }
+.select-item [data-radix-select-item-indicator], .select-item svg { display: block; color: var(--agent-ink); }
+.workspace :is(.select-shell,.room-target,.task-path,.run-tools,.changes-heading) .select-trigger {
+  min-height: 30px; font-size: var(--label-size); padding-block: 4px;
+}
+.workspace .select-shell .select-trigger { padding-inline-start: 28px; }
+.workspace .select-shell > span { z-index: 1; }
+.workspace .task-path label { min-width: 0; max-width: 65%; white-space: nowrap; }
+.workspace .doc-picker { display: grid; gap: 6px; }
+.workspace :is(.doc-picker,.task-path label):focus-within { outline: none; }

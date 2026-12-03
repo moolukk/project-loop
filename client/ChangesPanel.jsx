@@ -1,3 +1,4 @@
+import { SelectField } from './SelectField.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { FileCode2, GitBranch, Plug, RefreshCw } from 'lucide-react';
 import { useLocale } from './i18n.jsx';
@@ -22,9 +23,9 @@ export function ChangesPanel({ project, onPair }) {
   const bridge = bridges.find(item => item.id === selected) || bridges.find(item => item.gitOnline) || bridges[0];
   return <section className="changes-panel" aria-label={t('Git changes', 'Git 变更')}>
     {bridges.length > 0 && <label className="changes-heading">{t('Repository bridge', '仓库连接器')}
-      <select aria-label={t('Local bridge', '本机连接器')} value={bridge.id} onChange={event => setSelected(event.target.value)}>
+      <SelectField aria-label={t('Local bridge', '本机连接器')} value={bridge.id} onValueChange={setSelected}>
         {bridges.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select></label>}
+      </SelectField></label>}
     {bridge?.gitOnline ? <GitSnapshot key={project.id + bridge.id} projectId={project.id} bridge={bridge}/>
       : <div className="changes-empty"><GitBranch size={24} aria-hidden="true"/>
         <h2>{t('Connect a working tree', '连接 Git 工作区')}</h2>

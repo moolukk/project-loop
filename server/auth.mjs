@@ -87,6 +87,37 @@ export async function handleAuth({ req, res, url, path, body, send, store, confi
     return send(200, {});
   }
 
+  if (path === 'POST /auth/desktop/link') {
+    const person = personFor(store, req);
+    requireThat(person, 401, 'Sign in before opening this account on your Mac.');
+    const session = hash(cookie(req, 'loop_session'));
+    const token = secret();
+    store.write(state => {
+      for (const [key, entry] of Object.entries(state.tickets)) {
+        if (!unexpired(entry) || entry.sourceSession === session) delete state.tickets[key];
+      }
+      state.tickets[hash(token)] = { sourceSession: session, expires: Date.now() + 120_000 };
+    });
+    const url = new URL('/', base);
+    if (typeof body.project === 'string' && store.read(state => state.projects[body.project]?.members?.some(m => m.id === person.id))) {
+      url.searchParams.set('project', body.project);
+    }
+    url.hash = 'desktop=' + token;
+    return send(200, { url: url.href });
+  }
+
+  if (path === 'POST /auth/desktop/consume') {
+    const key = hash(field(body.ticket, 80, 'Desktop sign-in link'));
+    const person = establish(store, res, secure, state => {
+      const entry = state.tickets[key];
+      const source = entry && state.sessions[entry.sourceSession];
+      requireThat(unexpired(entry) && unexpired(source), 401, 'Desktop link expired. Create another from My account.');
+      delete state.tickets[key];
+      return state.people[source.personId];
+    });
+    return send(200, { person: publicPerson(person) });
+  }
+
   if (path === 'POST /auth/local/ticket') {
     requireThat(localKey && typeof body.key === 'string' && hash(body.key) === hash(localKey), 404, '本机登录入口不可用');
     let profile;
@@ -111,7 +142,7 @@ export async function handleAuth({ req, res, url, path, body, send, store, confi
     const person = establish(store, res, secure, state => {
       const key = hash(ticket);
       const record = state.tickets[key];
-      requireThat(unexpired(record), 401, '登录链接已失效，请重新运行 npm run login');
+      requireThat(unexpired(record) && record.profile, 401, '登录链接已失效，请重新运行 npm run login');
       delete state.tickets[key];
       return githubIdentity(state, record.profile);
     });

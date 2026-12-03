@@ -1,3 +1,4 @@
+import { selectOption } from './select-field.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
@@ -28,7 +29,21 @@ try {
   await button('Workbench').click();
   await button('Connect agent').click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Agent provider').selectOption('custom-local-model');
+  const providerField = dialog.getByRole('combobox', {name:'Agent provider'});
+  await providerField.focus();
+  await page.keyboard.press('ArrowDown');
+  const options = page.getByRole('listbox');
+  await options.getByRole('option', {name:'Codex', exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await options.waitFor({state:'hidden'});
+  await page.waitForFunction(() => document.activeElement?.matches('[role="combobox"][aria-label="Agent provider"]'));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement?.matches('[role="option"][data-value="codex"]'));
+  await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(() => document.activeElement?.matches('[role="option"][data-value="antigravity"]'));
+  await page.keyboard.press('Enter');
+  assert.equal(await providerField.getAttribute('data-value'), 'antigravity');
+  await selectOption(providerField, 'custom-local-model');
   await dialog.getByRole('button', {name:'Create pairing token'}).click();
   await dialog.getByText('node examples/local-model.mjs', {exact:false}).waitFor();
   assert.equal(await dialog.getByLabel('Connector token').getAttribute('type'), 'password');

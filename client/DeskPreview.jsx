@@ -1,5 +1,6 @@
+import { SelectField } from './SelectField.jsx';
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUpRight, ChevronDown, FileText, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, FileText, Plus } from 'lucide-react';
 import { RelayDesk } from './RelayDesk.jsx';
 import { phaseText, taskPhase } from './Overview.jsx';
 import { useLocale } from './i18n.jsx';
@@ -28,9 +29,9 @@ function ProofDesk({ project, who, open, selectTask }) {
     </div>
     <aside className="proof-margin">
       {docs.length > 1 && <div className="margin-section">
-        <label className="doc-picker"><strong>{t('Switch document','切换文稿')}</strong><ChevronDown size={14}/>
-          <select aria-label={t('Choose deliverable','选择交付文稿')} value={doc.id} onChange={e=>setDoc(e.target.value)}>
-            {docs.map(d=><option key={d.id} value={d.id}>{d.title} · {who(d.actorId)}</option>)}</select></label>
+        <label className="doc-picker"><strong>{t('Switch document','切换文稿')}</strong>
+          <SelectField aria-label={t('Choose deliverable','选择交付文稿')} value={doc.id} onValueChange={setDoc}>
+            {docs.map(d=><option key={d.id} value={d.id}>{d.title} · {who(d.actorId)}</option>)}</SelectField></label>
       </div>}
       {task && <div className="margin-section pencil-note">
         <h3>{t('Source task','来源任务')}</h3>

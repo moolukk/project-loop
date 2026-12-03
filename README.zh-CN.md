@@ -6,6 +6,18 @@ Project Loop 是人和 Agent 的项目工作台。每个项目都有一间「群
 
 ![工作台中真实的分支、文件清单与逐行差异](docs/images/workbench.png)
 
+## Mac 应用
+
+在 macOS 14 及以上安装 Xcode 命令行工具和 nodejs.org 提供的独立 Node.js 24+。在仓库运行 `npm ci` 和 `npm run desktop:mac`，将生成的 `build/macos/Project Loop.app` 拖入“应用程序”，之后可从访达直接启动。应用按本机架构构建，使用本地签名。
+
+应用内置界面、Node 和本地服务。若这台 Mac 已运行 Project Loop，会连接 4738 端口的现有工作台；否则会自行启动。新安装的数据默认存在 `~/Library/Application Support/Project Loop`。已有仓库数据时，可在仓库目录运行下面的命令，让桌面端在原服务退出后继续使用同一份项目：
+
+```sh
+defaults write org.projectloop.desktop workspaceDirectory "$PWD/.loop"
+```
+
+要沿用网页中的身份和项目，在本机网页打开 **我的账户 → 生成 Mac 登录链接**，复制链接，在应用按 **⌘O** 粘贴。链接两分钟内有效，仅供本人使用一次。桌面端的 GitHub 登录按钮使用本机已登录的 `gh`。队友可分别安装，用项目群码连接各自的工作台。
+
 ## 本机运行
 
 需要 Node.js 24 或以上。GitHub 登录使用本机 `gh`。接入 Codex 使用已登录的 Codex CLI；接入 Antigravity 桌面会话需要已登录且支持 `agy acp` 的 Antigravity CLI。

@@ -23,11 +23,13 @@
     "test:multi-live": "node test/multi-live.mjs",
     "test:peer-live": "node --env-file-if-exists=.env test/peer-live.mjs",
     "test:browser": "node test/browser.mjs && node test/browser-git.mjs && node test/browser-tools.mjs && node test/browser-report.mjs",
-    "test:ide-report-live": "node test/ide-report-live.mjs --native --natural"
+    "test:ide-report-live": "node test/ide-report-live.mjs --native --natural",
+    "desktop:mac": "bash scripts/build-macos.sh"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.3.0",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@radix-ui/react-select": "2.4.1",
     "hyperdht": "6.37.0",
     "hyperswarm": "4.17.2",
     "lucide-react": "^1.85.0",

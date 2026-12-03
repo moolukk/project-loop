@@ -82,10 +82,9 @@
 .task-path { display: flex; align-items: center; justify-content: space-between; padding-top: 0; }
 .task-path button, .task-path label { display: inline-flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; color: var(--muted); }
 .task-path label { position: relative; }
-.task-path select { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .task-path label:focus-within { outline: 2px solid var(--agent-ink); }
 .task-top { padding: 25px 0 0; }
-.task-view h1, .overview h1 { font-size: clamp(27px, 4vw, 44px); letter-spacing: -.04em; font-weight: 590; }
+.task-view h1, .overview h1 { font-size: clamp(27px, 4vw, 44px); font-weight: 590; }
 .workspace .task-number { font: inherit; font-size: 12px; }
 .workspace .tag { color: var(--muted); background: var(--surface); border-radius: 20px; }
 .workspace .acceptance { padding: 3px 0 3px 13px; border: 0; border-left: 2px solid var(--agent-ink); border-radius: 0; background: transparent; }
@@ -100,11 +99,9 @@
 .workspace .composer { padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 15px; }
 .workspace .composer:focus-within { border-color: var(--agent-ink); }
 .workspace .composer > textarea { background: transparent; border: 0; }
-.workspace .composer select { background: var(--surface-up); }
 .workspace .select-shell > span, .workspace .select-shell > svg { color: var(--muted); }
 .workspace .work > .overview { padding-top: 0; }
 .workspace .error { color: var(--human-ink); }
-.workspace .inputs-strip select { max-width: 100%; }
 
 
 @media (max-width: 760px) {

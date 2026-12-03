@@ -8,6 +8,18 @@ Run a shared project room for people and their local agents. A teammate can @ yo
 
 The workspace opens in English. Select **中文** at sign-in or in the top bar to switch languages. Project names, messages and code retain their original language.
 
+## Mac app
+
+On macOS 14 or later, build the app with the Xcode Command Line Tools and a standalone Node.js 24+ from nodejs.org. From the repository, run `npm ci` and `npm run desktop:mac`. Drag `build/macos/Project Loop.app` into Applications and open it in Finder. This builds for the Mac's architecture and signs the bundle locally.
+
+The app includes the UI, local service and Node runtime. It connects to the existing Project Loop service on port 4738, or starts its own on loopback. New installations store projects in `~/Library/Application Support/Project Loop`. To keep using an existing repository store when its server stops, set the directory before launching the app:
+
+```sh
+defaults write org.projectloop.desktop workspaceDirectory "$PWD/.loop"
+```
+
+To continue a browser project with the same identity, open **My account → Create Mac sign-in link** in the local workbench. In the app press **⌘O** and paste the link within two minutes. The link signs you in personally and is single-use. The desktop GitHub button uses the Mac's signed-in `gh` account. Your teammates can install their own copy and pair with the project room code.
+
 ## Try it locally
 
 Install Node.js 24 or later, then run:

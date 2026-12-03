@@ -1,3 +1,5 @@
+import { nativeMac, nodeTool } from './local-command.js';
+import { SelectField } from './SelectField.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -22,6 +24,7 @@ import '@fontsource/instrument-serif/latin-400-italic.css';
 import './styles.css';
 import './edition.css';
 import './workbench.css';
+import './controls.css';
 
 const feedback = (value, locale, t) => Array.isArray(value) ? t(...value) : localizeError(value, locale);
 const member = (project, id) => project.members.find(item => item.id === id);
@@ -72,7 +75,7 @@ function Modal({ title, close, children, description }) {
       if (isActive() && !dialog.contains(document.activeElement)) dialog.focus({preventScroll: true});
     }
     function keydown(event) {
-      if (!isActive()) return;
+      if (!isActive() || dialog.querySelector('[role="listbox"]')) return;
       if (event.key === 'Escape' && !event.isComposing) {
         event.preventDefault();
         event.stopPropagation();
@@ -113,6 +116,26 @@ function Modal({ title, close, children, description }) {
   </div>;
 }
 
+function DesktopLink({ project }) {
+  const { t } = useLocale();
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  return <div className="dialog-form">
+    <Button icon={Link2} disabled={pending} onClick={async () => {
+      setPending(true);
+      try { setUrl((await api('/auth/desktop/link', {project})).url); setError(''); }
+      catch (err) { setError(err.message); }
+      finally { setPending(false); }
+    }}>{t('Create Mac sign-in link', '生成 Mac 登录链接')}</Button>
+    {url && <label>{t('Personal sign-in link · valid for 2 minutes', '个人登录链接 · 两分钟内有效')}
+      <input readOnly value={url} onFocus={event => event.target.select()}/>
+      <small>{t('Copy this link. In Project Loop for Mac, press ⌘O and paste it.', '复制链接，在 Mac 版 Project Loop 中按 ⌘O 粘贴。')}</small>
+    </label>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
 function Login({ config, onLogin, error, invited }) {
   const { t, locale } = useLocale();
   const [demoName, setDemoName] = useState('');
@@ -129,12 +152,14 @@ function Login({ config, onLogin, error, invited }) {
         <div className="login-language"><LanguageSwitch/></div>
         <h1>{invited ? t('Join your project', '加入受邀项目') : t('Open your workspace', '进入项目工作台')}</h1>
         {invited && <div className="callout"><UserPlus size={16} /> {t('Sign in to accept the invitation.', '登录后即可接受邀请。')}</div>}
-        {config.github && <a className="button primary" href="/auth/github"><GitFork size={17} /> {t('Sign in with GitHub', '使用 GitHub 登录')} <ArrowUpRight size={14} /></a>}
-        {config.localGithub && <div className="local-instructions">
+        {config.github && (!nativeMac || !config.localGithub) && <a className="button primary" href="/auth/github"><GitFork size={17} /> {t('Sign in with GitHub', '使用 GitHub 登录')} <ArrowUpRight size={14} /></a>}
+        {config.localGithub && nativeMac && <a className="button primary" href="projectloop-action:github-login"><GitFork size={17}/>{t('Sign in with GitHub', '使用 GitHub 登录')}</a>}
+        {config.localGithub && !nativeMac && <div className="local-instructions">
           <div><Terminal size={16} /> {config.github ? t('Or use the GitHub CLI on this device', '或使用本机 GitHub CLI') : t('Sign in with your local GitHub account', '使用本机 GitHub 登录')}</div>
           <p>{t('Run this in the Project Loop repository', '在 Project Loop 仓库目录打开终端，运行')}</p>
           <code>npm run login -- --open</code>
         </div>}
+        {nativeMac && config.desktopHandoff && <a className="button" href="projectloop-action:open-workspace">{t('Open workspace link…', '打开工作台链接…')}</a>}
         {config.demo && <form className="login-form" onSubmit={async event => {
           event.preventDefault();
           setPending(true);
@@ -279,20 +304,20 @@ function TaskView({ project, task, me, runAction, open, notify, enterRoom }) {
       <textarea aria-label={t('Task message', '任务消息')} maxLength={target ? 3000 : 4000} rows={2} value={message} onChange={event => setMessage(event.target.value)}
         placeholder={target ? t('Describe the work you need…', '写下具体的工作请求…') : t('Leave a comment on this task…', '在这项任务下留条消息…')} />
       {recipient?.kind === 'agent' && !invalidTarget && <div className="inputs-strip">
-        <label>{t('Context for the agent', '交给 Agent 的材料')}<select aria-label={t('Referenced deliverable', '引用交付物')} value={reference} onChange={event => setReference(event.target.value)}>
+        <label>{t('Context for the agent', '交给 Agent 的材料')}<SelectField aria-label={t('Referenced deliverable', '引用交付物')} value={reference} onValueChange={setReference}>
           <option value="latest">{taskArtifacts.length ? t('Latest · ', '最新 · ') + taskArtifacts.at(-1).title : t('No deliverables yet', '暂无交付物')}</option>
           {taskArtifacts.toReversed().map(item => <option key={item.id} value={item.id}>{item.title} · {formatTime(item.createdAt, locale)}</option>)}
-          <option value="">{t('Task brief and discussion only', '仅用任务说明和讨论')}</option></select></label>
+          <option value="">{t('Task brief and discussion only', '仅用任务说明和讨论')}</option></SelectField></label>
         {notes.length > 0 && <small>{t(`Includes recent task comments (${Math.min(notes.length, 6)})`, `同时附上最近 ${Math.min(notes.length, 6)} 条任务讨论`)}</small>}
         {!recipient.online && <small>{t('The bridge is offline. Your request will run when it reconnects.', '连接器离线。请求将排队，恢复连接后执行。')}</small>}
       </div>}
       {invalidTarget && <p className="error" role="status">{t('This recipient is unavailable. Choose another recipient.', '该请求对象已不可用，请重新选择去向。')}</p>}
-      <div className="composer-controls"><label className="select-shell"><span>@</span><select aria-label={t('Request recipient', '选择请求对象')} value={target} onChange={event => setTarget(event.target.value)}>
+      <div className="composer-controls"><label className="select-shell"><span>@</span><SelectField aria-label={t('Request recipient', '选择请求对象')} value={target} onValueChange={setTarget}>
         <option value="">{t('Project discussion', '项目讨论')}</option>
         {invalidTarget && <option disabled value={target}>{t('Recipient unavailable', '请求对象不可用')}</option>}
         {available.filter(item => task.status !== 'done').map(item => <option value={item.id} key={item.id}>{item.kind === 'agent' ? t('Wake', '唤醒') : t('Request review from', '请关注')} {item.name}</option>)}
         {task.status !== 'done' && ungranted.map(item => <option disabled value={item.id} key={item.id}>{item.name} · {t(`Requires permission from ${memberName(project, item.ownerId, t)}`, `需 ${memberName(project, item.ownerId, t)} 授权`)}</option>)}
-      </select><ChevronDown size={13} /></label><div className="composer-actions">
+      </SelectField></label><div className="composer-actions">
         {task.status !== 'done' && <Button type="button" icon={FileText} onClick={() => { setTab('output'); open({ type: 'delivery', taskId: task.id }); }}>{t('Submit deliverable', '提交交付物')}</Button>}
         <Button variant="primary" icon={target ? Zap : ArrowRight} disabled={!message.trim() || sending || Boolean(invalidTarget)}>{target ? t('Send request', '发送请求') : t('Send', '发送')}</Button></div></div>
     </form>
@@ -447,20 +472,20 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
   const platform = navigator.userAgentData?.platform || navigator.platform;
   const workspaceExample = /^win/i.test(platform) ? 'C:\\path\\to\\shared-project' : '/path/to/shared-project';
   const command = !custom && pairing && pairing.id === bridge?.id && (gitOnly || !desktop || validPin)
-    ? [`echo LOOP_BRIDGE_TOKEN=${pairing.token}`, '| node bridge/index.mjs --token-stdin', '--origin', location.origin, ...flags, '--workspace', `"${workspaceExample}"`].join(' ')
+    ? [`echo LOOP_BRIDGE_TOKEN=${pairing.token}`, '| ' + nodeTool('bridge/index.mjs') + ' --token-stdin', '--origin', location.origin, ...flags, '--workspace', `"${workspaceExample}"`].join(' ')
     : '';
-  const choose = event => { setBridgeId(event.target.value); setThreadId(''); setPairing(null); setMode('auto'); };
+  const choose = value => { setBridgeId(value); setThreadId(''); setPairing(null); setMode('auto'); };
   const execute = async fn => {
     setPending(true);
     try { await fn(); } finally { setPending(false); }
   };
   return <div className="dialog-form">
-    {!gitOnly && <label>{t('Agent provider', 'Agent 工具')}<select value={choice} onChange={e => {
-      setChoice(e.target.value); setBridgeId(''); setThreadId(''); setPairing(null); setMode('auto');
+    {!gitOnly && <label>{t('Agent provider', 'Agent 工具')}<SelectField aria-label={t('Agent provider', 'Agent 工具')} value={choice} onValueChange={value => {
+      setChoice(value); setBridgeId(''); setThreadId(''); setPairing(null); setMode('auto');
     }}><option value="codex">Codex</option><option value="antigravity">Antigravity</option>
       <option value="custom-local-model">{t('Local model agent', '本地模型 Agent')}</option>
       {installed.map(id => <option key={id} value={id}>{providerName(id)}</option>)}
-      <option value="custom">{t('Custom connector…', '自定义连接器…')}</option></select></label>}
+      <option value="custom">{t('Custom connector…', '自定义连接器…')}</option></SelectField></label>}
     {choice === 'custom' && <label>{t('Connector ID', '连接器 ID')}<span>custom-<input value={customId} maxLength={41}
       placeholder="my-agent" onChange={e => { setCustomId(e.target.value.trim()); setBridgeId(''); setPairing(null); setThreadId(''); setMode('auto'); }}
       aria-invalid={Boolean(customId) && !validProvider(provider)} /></span></label>}
@@ -479,10 +504,10 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
           <label className="checkbox"><input type="checkbox" checked={gitOnly} onChange={event => setGitOnly(event.target.checked)}/>
             {t('Git only · no agent required', '仅连接 Git，无需安装 Agent')}</label></>}
       </div>}
-      {bridges.length > 0 && <label>{t('Bridge', '连接器')}<select value={bridge?.id || ''} onChange={choose} aria-label={t('Bridge', '连接器')}>
+      {bridges.length > 0 && <label>{t('Bridge', '连接器')}<SelectField value={bridge?.id || ''} onValueChange={choose} aria-label={t('Bridge', '连接器')}>
         {!bridge && <option value="">{t('Select a bridge', '选择连接器')}</option>}
         {bridges.map(item => <option key={item.id} value={item.id}>{item.name} · {item.online ? t('Online', '在线') : item.gitOnline ? t('Git online', 'Git 已连接') : item.lastSeen ? t('Offline', '离线') : t('Awaiting connection', '待连接')}</option>)}
-      </select></label>}
+      </SelectField></label>}
       <Button icon={Plus} disabled={pending || !validProvider(provider) || (!gitOnly && desktop && !validPin)} onClick={() => execute(async () => {
         const label = gitOnly ? 'Git' : providerName(provider);
         const bridgeName = modelAgent ? t('Local model', '本地模型') : t('Local', '本地') + ' ' + label;
@@ -494,14 +519,14 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
         }
       })}>{custom ? t('Create pairing token', '创建配对密钥') : t('Create pairing command', '生成配对指令')}</Button>
       {custom && pairing?.id === bridge?.id && pairing && <>
-        {modelAgent && <><p>{t('Run in the Project Loop repository. Replace the port and model ID, then paste the pairing token when prompted.', '在 Project Loop 仓库运行下面的命令。替换端口和模型 ID，出现提示后粘贴配对密钥。')}</p>
-          <pre className="terminal-code">{'node examples/local-model.mjs --origin "' + location.origin + '" --endpoint "http://127.0.0.1:PORT/v1/chat/completions" --model "MODEL_ID"'}</pre></>}
+        {modelAgent && <><p>{nativeMac ? t('Replace the port and model ID, then run in Terminal. Paste the pairing token when prompted.', '替换端口和模型 ID，在终端运行，出现提示后粘贴配对密钥。') : t('Run in the Project Loop repository. Replace the port and model ID, then paste the pairing token when prompted.', '在 Project Loop 仓库运行下面的命令。替换端口和模型 ID，出现提示后粘贴配对密钥。')}</p>
+          <pre className="terminal-code">{nodeTool('examples/local-model.mjs') + ' --origin "' + location.origin + '" --endpoint "http://127.0.0.1:PORT/v1/chat/completions" --model "MODEL_ID"'}</pre></>}
         <label>{t('Workbench URL', '工作台地址')}<input readOnly value={location.origin}/></label>
         <Button icon={Copy} onClick={() => notify(writeClipboard(location.origin), ['Workbench URL copied.', '已复制工作台地址'])}>{t('Copy URL', '复制地址')}</Button>
         <label>{t('Connector token', '连接器密钥')}<input readOnly type="password" value={pairing.token}/></label>
         <Button icon={Copy} onClick={() => notify(writeClipboard(pairing.token), ['Connector token copied.', '已复制连接器密钥'])}>{t('Copy token', '复制密钥')}</Button>
         <a href="https://github.com/moolukk/project-loop/blob/main/docs/connector-protocol.md" target="_blank" rel="noreferrer">{t('Connector protocol and runnable example', '连接器协议与可运行示例')}</a></>}
-      {command && <><p className="muted">{t('Replace the path with the directory you want to share, then run this in the Project Loop repository.', '在 Project Loop 仓库的终端运行，先把路径换成要分享的目录。')}</p>
+      {command && <><p className="muted">{nativeMac ? t('Replace the workspace path, then run this in Terminal.', '把路径换成要分享的项目目录，在终端运行。') : t('Replace the path with the directory you want to share, then run this in the Project Loop repository.', '在 Project Loop 仓库的终端运行，先把路径换成要分享的目录。')}</p>
         <pre className="terminal-code">{command}</pre><Button icon={Copy} onClick={() => notify(writeClipboard(command), ['Pairing command copied.', '已复制配对指令'])}>{t('Copy command', '复制指令')}</Button></>}
       {bridge && <Button variant="quiet" disabled={pending} icon={X} onClick={() => execute(async () => {
         const result = await runAction(`bridges/${bridge.id}`, {});
@@ -519,11 +544,11 @@ function AgentDialog({ project, runAction, close, notify, local, repository = fa
         if (ok) close();
       });
     }}>
-      {caps.createSession && caps.attachExisting && <label>{t('Session source', '会话来源')}<select value={source} onChange={event => setMode(event.target.value)}><option value="new">{t('New ' + providerName(provider) + ' session', '新建 ' + providerName(provider) + ' 会话')}</option><option value="existing">{t('Connect an existing session', '接入已有会话')}</option></select></label>}
-      {existing && <label>{t('Local session', '本地会话')}<select aria-label={t('Local session', '本地会话')} required value={threadId} onChange={event => setThreadId(event.target.value)}>
+      {caps.createSession && caps.attachExisting && <label>{t('Session source', '会话来源')}<SelectField aria-label={t('Session source', '会话来源')} value={source} onValueChange={setMode}><option value="new">{t('New ' + providerName(provider) + ' session', '新建 ' + providerName(provider) + ' 会话')}</option><option value="existing">{t('Connect an existing session', '接入已有会话')}</option></SelectField></label>}
+      {existing && <label>{t('Local session', '本地会话')}<SelectField aria-label={t('Local session', '本地会话')} required value={threadId} onValueChange={setThreadId}>
         <option value="">{bridge.candidates.length ? t('Select a session', '选择一条会话') : t('No sessions available in this directory', '目录内没有可接入的会话')}</option>
         {bridge.candidates.map(item => <option key={item.id} value={item.id}>{item.title} · {formatTime(item.updatedAt, locale)}</option>)}
-      </select><small>{t('Choose a session that this project can use. Its run results will be visible to project members.', '仅选择可以在本项目继续使用的会话。运行结果会分享给项目成员。')}</small></label>}
+      </SelectField><small>{t('Choose a session that this project can use. Its run results will be visible to project members.', '仅选择可以在本项目继续使用的会话。运行结果会分享给项目成员。')}</small></label>}
       <label>{t('Agent name', 'Agent 名称')}<input name="name" required maxLength={40} placeholder={t('Name your teammates can @mention', '队友在群里 @ 的名字')} /></label>
       <Button icon={ArrowRight} variant="primary" disabled={pending || (existing && !threadId)}>{t('Join project', '加入项目')}</Button>
     </form>}
@@ -592,7 +617,8 @@ function Workspace() {
     async function receiveLink(event) {
       const params = new URLSearchParams(location.hash.slice(1));
       const token = params.get('invite');
-      const ticket = params.get('ticket');
+      const desktop = params.get('desktop');
+      const ticket = desktop || params.get('ticket');
       if (event && !token && !ticket) return;
       const sequence = ++version;
       if (token) {
@@ -604,7 +630,7 @@ function Workspace() {
         const config = await api('/api/me');
         if (sequence !== version) return;
         setConfig(config);
-        const person = ticket ? (await api('/auth/local/consume', { ticket })).person : config.person;
+        const person = ticket ? (await api(desktop ? '/auth/desktop/consume' : '/auth/local/consume', { ticket })).person : config.person;
         if (sequence === version) setMe(previous => previous?.id === person?.id ? previous : person);
       } catch (error) {
         if (sequence === version) setError(error.message);
@@ -847,6 +873,7 @@ function Workspace() {
   </Modal>;
   if (modal?.type === 'account') dialog = <Modal title={t('My account', '我的账户')} close={close}>
     <div className="member-summary"><Avatar participant={me}/><div><strong>{me.name}</strong><p className="muted">{me.provider === 'demo' ? t('Demo profile', '演示身份') : '@' + me.login}</p></div></div>
+    {config.desktopHandoff && !nativeMac && <DesktopLink project={projectId}/>}
     <Button onClick={async () => { await logout(); close(); }}>{t('Sign out', '退出')}</Button>
   </Modal>;
   if (current && modal?.type === 'people') dialog = <Modal title={t('Project members', '项目成员')} close={close}>
@@ -861,7 +888,7 @@ function Workspace() {
           view === 'mentions' ? <MentionsPanel reports={mentions} project={current} me={me} enterRoom={enterRoom}/> :
           view === 'activity' ? <Activity project={current} selectTask={selectTask} /> :
           view === 'task' && (task || shared) ? <><div className="task-path"><button onClick={() => showLocation(projectId, 'overview')}><ArrowLeft size={14}/>{current.name}</button>
-            <label>{t('Switch task', '切换任务')}<ChevronDown size={13}/><select aria-label={t('Switch task', '切换任务')} value={taskId} onChange={e => selectTask(e.target.value)}>{workbenchTasks(current).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label></div>
+            <label>{t('Switch task', '切换任务')}<SelectField aria-label={t('Switch task', '切换任务')} value={taskId} onValueChange={selectTask}>{workbenchTasks(current).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</SelectField></label></div>
             {task ? <TaskView enterRoom={enterRoom} notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /> :
               <section className="task-view"><div className="task-top"><div className="status-line"><span className="task-number">{t('Shared task','共享任务')}</span>
                 <span className="tag">{phaseText(taskPhase(current,shared),t)}</span></div><h1>{shared.title}</h1></div>

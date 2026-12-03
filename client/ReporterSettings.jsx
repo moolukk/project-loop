@@ -1,3 +1,5 @@
+import { installerCommand } from './local-command.js';
+import { SelectField } from './SelectField.jsx';
 import React, { useEffect, useState } from 'react';
 import { api, writeClipboard } from './api.js';
 import { localizeError } from './i18n-errors.js';
@@ -31,7 +33,7 @@ export function ReporterSettings({project, agent}) {
       const data = await api(path, enabled ? {enabled:true, taskId:taskId || null} : {enabled:false});
       setGrant({enabled:data.enabled, taskId:data.taskId});
       setTaskId(data.taskId || '');
-      setInstallation(data.enabled ? {token:data.token, command:data.installerInvocation} : null);
+      setInstallation(data.enabled ? {token:data.token, command:installerCommand(data.installerInvocation)} : null);
       setCopied('');
     } catch (e) { setError(e.message); }
     finally { setPending(false); }
@@ -50,10 +52,10 @@ export function ReporterSettings({project, agent}) {
       {error && <p className="error" role="alert">{localizeError(error,locale)}</p>}
       {grant ? <>
         <p className="muted">{grant.enabled ? t('Reporting enabled for this session.','已允许此会话主动汇报。') : t('Let this session send updates and mention teammates from your IDE.','允许此会话从 IDE 向群里发进度、@ 队友。')}</p>
-        <label>{t('Reporting scope','汇报范围')}<select value={taskId} disabled={pending} onChange={e => setTaskId(e.target.value)}>
+        <label>{t('Reporting scope','汇报范围')}<SelectField aria-label={t('Reporting scope', '汇报范围')} value={taskId} disabled={pending} onValueChange={setTaskId}>
           <option value="">{t('Room updates only','仅群消息')}</option>
           {choices.map(work => <option key={work.id} value={work.id} disabled={work.accepted}>{work.title}</option>)}
-        </select></label>
+        </SelectField></label>
         {grant.enabled && <p className="muted">{t('Replacing the key disconnects the previous installation.','替换密钥后，原有连接需要重新配置。')}</p>}
         <div className="report-controls">
           <button className="button" disabled={pending || choices.some(work => work.id === taskId && work.accepted)} onClick={() => save(true)}>{grantAction}</button>

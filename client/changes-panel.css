@@ -10,7 +10,6 @@
 .changes-panel code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .changes-heading, .changes-toolbar, .changes-ref, .changes-stages { display: flex; align-items: center; gap: 10px; }
 .changes-heading { flex-wrap: wrap; color: var(--muted); font-size: 12px; }
-.changes-heading select { width: auto; max-width: 100%; font-size: 12px; padding: 6px 8px; }
 .changes-panel button { font-family: inherit; }
 .changes-empty { margin-top: 10px; max-width: 36em; display: grid; gap: 12px; justify-items: start; }
 .changes-empty > svg { color: var(--agent-ink, var(--olive)); }

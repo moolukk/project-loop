@@ -1,3 +1,4 @@
+import { selectOption } from './select-field.mjs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import testnet from 'hyperdht/testnet.js';
@@ -102,7 +103,7 @@ try {
   assert.equal(await writer.locator('.task-phase').innerText(), '进行中');
   await button(lead, '展开项目成员').click();
   await button(dialog(lead), '接入 Agent').click();
-  await dialog(lead).getByLabel('Agent 工具').selectOption('antigravity');
+  await selectOption(dialog(lead).getByLabel('Agent 工具'), 'antigravity');
   const ideSession = crypto.randomUUID();
   await dialog(lead).getByLabel(/指定 IDE 会话 ID/).fill(ideSession);
   await button(dialog(lead), '生成配对指令').click();
@@ -112,7 +113,7 @@ try {
   await hub.worker(desktopToken, 'heartbeat', { provider: 'antigravity', candidates: [
     {id: ideSession, title: '桌面讨论', updatedAt: new Date().toISOString()},
   ] });
-  await dialog(lead).getByLabel('本地会话').selectOption(ideSession);
+  await selectOption(dialog(lead).getByLabel('本地会话'), ideSession);
   await dialog(lead).getByLabel('Agent 名称').fill('Antigravity');
   await button(dialog(lead), '加入项目').click();
   await button(lead, '展开项目成员').click();
@@ -123,9 +124,9 @@ try {
   const token = command.match(/LOOP_BRIDGE_TOKEN=([\w-]+)/)[1];
   await hub.worker(token, 'heartbeat', {candidates: [{id: crypto.randomUUID(), title: '已有的 Codex 会话'}]});
   await dialog(lead).getByLabel('本地会话').waitFor();
-  assert.equal(await dialog(lead).getByLabel('会话来源').inputValue(), 'existing');
+  assert.equal(await dialog(lead).getByLabel('会话来源').getAttribute('data-value'), 'existing');
   assert.ok(await button(dialog(lead), '加入项目').isDisabled());
-  await dialog(lead).getByLabel('会话来源').selectOption('new');
+  await selectOption(dialog(lead).getByLabel('会话来源'), 'new');
   await dialog(lead).getByLabel('Agent 名称').fill('质检员');
   await button(dialog(lead), '加入项目').click();
   await button(lead, '展开项目成员').click();
@@ -134,7 +135,7 @@ try {
   await button(dialog(lead), '关闭').click();
 
   await button(writer,'群会话').click();
-  await writer.getByLabel('群内唤醒 Agent').selectOption({label:'质检员'});
+  await selectOption(writer.getByLabel('群内唤醒 Agent'), {label:'质检员'});
   await writer.getByLabel('群消息',{exact:true}).fill('总结一下刚才群里说了什么');
   await button(writer,'发送').click();
   await writer.getByRole('log').getByText('等待回复',{exact:true}).waitFor();
@@ -146,8 +147,8 @@ try {
   await checkMessageSide(lead, '访谈材料将放在任务里。', 'right');
   await checkMessageSide(writer, '访谈材料将放在任务里。', 'left');
   await writer.goto(taskUrl);
-  await writer.getByLabel('选择请求对象').selectOption({ label: '唤醒 质检员' });
-  await writer.getByLabel('引用交付物').selectOption({ index: 1 });
+  await selectOption(writer.getByLabel('选择请求对象'), { label: '唤醒 质检员' });
+  await selectOption(writer.getByLabel('引用交付物'), { index: 1 });
   await writer.getByLabel('任务消息').fill('用这份访谈整理验收条件');
   await button(writer, '发送请求').click();
   await writer.locator('.run-card').getByText('等待执行', { exact: true }).waitFor();

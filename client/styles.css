@@ -103,7 +103,6 @@ h1 { margin-top: 13px; color: #21251e; font-size: clamp(25px, 3vw, 39px); font-w
 .select-shell > span, .select-shell > svg { position: absolute; pointer-events: none; color: #636e57; }
 .select-shell > span { left: 10px; font-weight: 680; }
 .select-shell > svg { right: 8px; }
-.select-shell select { background: #f3f2e9; min-height: 34px; padding: 6px 27px 6px 27px; appearance: none; border: 1px solid #e9e7dc; font-size: 12px; font-weight: 610; overflow: hidden; text-overflow: ellipsis; }
 .discussions { display: grid; gap: 12px; }
 .discussion { padding: 10px 0; display: flex; align-items: start; gap: 10px; }
 .discussion time { font-size: 11px; margin-left: 5px; }
@@ -172,6 +171,5 @@ h1 { margin-top: 13px; color: #21251e; font-size: clamp(25px, 3vw, 39px); font-w
 .source-ref { background: none; border: 0; padding: 4px 0; text-align: left; }
 .inputs-strip { margin: 0 4px 8px; padding: 8px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .inputs-strip label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.inputs-strip select { width: auto; max-width: 100%; padding: 5px 7px; font-size: 12px; }
 .inputs-strip small { display: block; margin-top: 5px; }
 .source-ref { display: inline-flex; width: fit-content; gap: 5px; align-items: center; color: var(--olive); font-size: 12px; }

@@ -1,3 +1,4 @@
+import { selectOption } from './select-field.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -53,7 +54,7 @@ try {
   const agentButton = home.getByRole('button',{name:new RegExp(agentName)});
   await agentButton.click();
   await settings.getByText('IDE progress reports',{exact:true}).click();
-  await settings.getByLabel('Reporting scope').selectOption({label:title});
+  await selectOption(settings.getByLabel('Reporting scope'), {label:title});
   await button(settings,'Enable reporting').click();
   const keyField = settings.getByLabel('Reporting key',{exact:true});
   assert.equal(await keyField.getAttribute('type'),'password');
