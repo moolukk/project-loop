@@ -10,6 +10,7 @@ import { peerNetwork } from './peer-network.mjs';
 import { inviteDevice, joinDevice } from './peer-room.mjs';
 import { gitInspection } from './git-inspection.mjs';
 import { isTeamEndpoint } from './discovery-address.mjs';
+import { handleIdeReport, reporterSettings } from './ide-reporting.mjs';
 import { handleManagedMcp } from './tool-gateway.mjs';
 import { handleWorker } from './workers.mjs';
 
@@ -83,6 +84,11 @@ export function createHub(config, store = openStore(config.storePath)) {
       const localRequest = local() && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
         && !req.headers.forwarded && !req.headers['x-forwarded-for'] && !req.headers['x-real-ip'];
       const requireLocalGit = () => requireThat(localRequest, 403, 'git_local_only');
+      const directLocal = localRequest && !Object.keys(req.headers).some(key => key.startsWith('x-forwarded-'));
+      if (path.startsWith('/worker/report/')) {
+        requireThat(directLocal && !req.headers.origin && !req.headers['sec-fetch-site'], 403, 'Reporting requires a local IDE connection.');
+        return send(200, handleIdeReport({req, path, body:await jsonBody(req), store}));
+      }
       if (path.startsWith('/worker/mcp/')) {
         requireThat(localRequest && !req.headers.origin, 403, 'Local connector required.');
         return send(200, await handleManagedMcp({req, path, body: await jsonBody(req), store}));
@@ -101,6 +107,11 @@ export function createHub(config, store = openStore(config.storePath)) {
         requireThat(route.length <= 6, 404, '找不到这个入口');
         const body = await jsonBody(req);
         const [, , resource, projectId, action] = route;
+        if (resource === 'projects' && action === 'reporters' && route.length === 6) {
+          requireThat(directLocal && (!req.headers.origin || req.headers.origin === config.base.origin)
+            && (!req.headers['sec-fetch-site'] || ['same-origin','none'].includes(req.headers['sec-fetch-site'])), 403, 'Manage reporting on your local workbench.');
+          return send(200, reporterSettings({req, store, projectId, agentId:route[5], ownerId:person.id, body}));
+        }
         if (resource === 'projects' && action === 'tools') {
           requireThat(localRequest && !Object.keys(req.headers).some(key => key.startsWith('x-forwarded-')) &&
             (!req.headers.origin || req.headers.origin === config.base.origin) &&

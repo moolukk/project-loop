@@ -1,4 +1,5 @@
 import { hash, makeProject, mayWake, memberOf, projectAccess, queueRoomRun, requireThat, secret, field } from './store.mjs';
+import { reportKinds } from './shared-reports.mjs';
 import { validProvider } from '../shared/providers.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -86,7 +87,13 @@ export function importRoster(project, device, remote, data) {
 }
 
 export function localMessage(m, device) {
-  return { id: m.id, author: m.actorId, at: m.at, text: m.text, target: wireId(device, m.targetId), reply: wireId(device, m.replyTo) };
+  const wire = { id: m.id, author: m.actorId, at: m.at, text: m.text, target: wireId(device, m.targetId), reply: wireId(device, m.replyTo) };
+  if (m.taskShare) wire.taskShare = { taskId: wireId(device, m.taskShare.taskId), title: m.taskShare.title };
+  if (m.taskReview) wire.taskReview = { taskId: wireId(device, m.taskReview.taskId),
+    shareMessageId: wireId(device, m.taskReview.shareMessageId), accepted: m.taskReview.accepted };
+  if (m.report) wire.report = { kind: m.report.kind, taskId: wireId(device, m.report.taskId),
+    shareMessageId: wireId(device, m.report.shareMessageId), cycleId: wireId(device, m.report.cycleId), mentionIds: m.report.mentionIds.map(id => wireId(device, id)) };
+  return wire;
 }
 
 export function importMessage(project, device, remote, data) {
@@ -99,6 +106,39 @@ export function importMessage(project, device, remote, data) {
   const text = field(data.text, author.kind === 'agent' ? 20000 : 4000, '群消息');
   const targetId = localId(device, data.target);
   const message = { id, peer: remote, actorId: author.id, at: new Date(data.at).toISOString(), text, targetId, replyTo: localId(device, data.reply) };
+  const updates = [data.taskShare, data.taskReview, data.report].filter(Boolean);
+  if (updates.length) {
+    requireThat(!targetId && !message.replyTo && updates.length === 1, 400, 'Invalid project update');
+    if (data.taskShare) {
+      const taskId = localId(device, data.taskShare.taskId);
+      requireThat(author.kind === 'human' && taskId?.startsWith(remote + '.'), 400, 'Invalid task publisher');
+      message.taskShare = { taskId, title: field(data.taskShare.title, 100, '任务名称') };
+    } else if (data.taskReview) {
+      const review = data.taskReview;
+      const taskId = localId(device, review.taskId), shareMessageId = localId(device, review.shareMessageId);
+      requireThat(author.kind === 'human' && typeof review.accepted === 'boolean' && taskId?.startsWith(remote + '.')
+        && shareMessageId?.startsWith(remote + '.'), 400, 'Invalid task review');
+      message.taskReview = { taskId, shareMessageId, accepted: review.accepted };
+    } else {
+      const report = data.report;
+      requireThat(author.kind === 'agent' && reportKinds.includes(report.kind), 400, 'Invalid agent report');
+      const taskId = localId(device, report.taskId), shareMessageId = localId(device, report.shareMessageId);
+      const cycleId = localId(device, report.cycleId ?? report.shareMessageId);
+      requireThat(!report.cycleId || report.taskId && report.cycleId.split('.')[0] === report.taskId.split('.')[0], 400, 'Invalid task cycle');
+      requireThat(taskId ? shareMessageId && report.taskId.split('.')[0] === report.shareMessageId.split('.')[0]
+        : !shareMessageId && report.kind === 'progress', 400, 'Invalid task reference');
+      requireThat(Array.isArray(report.mentionIds) && report.mentionIds.length <= 16 &&
+        new Set(report.mentionIds).size === report.mentionIds.length, 400, 'Invalid report mentions');
+      const mentionIds = report.mentionIds.map(ref => {
+        const personId = localId(device, ref);
+        const member = memberOf(project, personId);
+        // A third device's roster may still be in transit. Local and originating identities are already known.
+        requireThat(member ? member.kind === 'human' : personId?.includes('.') && !personId.startsWith(remote + '.'), 400, 'Invalid report recipient');
+        return personId;
+      });
+      message.report = { kind: report.kind, taskId, shareMessageId, cycleId, mentionIds };
+    }
+  }
   const target = targetId && memberOf(project, targetId);
   if (targetId && !targetId.includes('.')) {
     if (author.kind === 'human' && target?.kind === 'agent' && !target.example && mayWake(project, author, target)) {

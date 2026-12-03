@@ -1,3 +1,5 @@
+import { shareTask, shareReview } from './ide-reporting.mjs';
+import { sharedWork } from './shared-reports.mjs';
 import {
   activity, expireRuns, field, hash, id, makeProject, makeTask, mayWake, memberOf, now,
   postRoomMessage, projectAccess, requireThat, runIsOverdue, secret, taskOf, wake,
@@ -18,6 +20,7 @@ function publicProject(state, project, actorId, peerStatus, gitOnline, localRequ
   const room = state.peerRooms?.[project.id];
   return {
     ...project,
+    sharedWork: sharedWork(project),
     peerRoom: room ? { paused: !!room.paused, connected: peerStatus.count,
       ...(localRequest && project.ownerId === actorId ? { discoveryAddress:room.discoveryAddress ?? null } : {}) } : null,
     roomMessages: [...(project.roomMessages || [])].sort((a, b) => a.at.localeCompare(b.at)),
@@ -84,6 +87,7 @@ export function handleProjects({ req, route, body, store, person, localRequest =
   requireThat(req.method === 'POST', 404, '找不到这个入口');
   return store.write(state => {
     const project = projectAccess(state, projectId, actorId);
+    if (action === 'share-task' && itemId) return shareTask(project, actorId, itemId);
     if (action === 'room' && !itemId) return postRoomMessage(project, actorId, body);
     if (action === 'invite') {
       requireThat(actorId === project.ownerId, 403, '只有项目创建者可以生成邀请');
@@ -128,6 +132,7 @@ export function handleProjects({ req, route, body, store, person, localRequest =
         delete task.reviewedAt;
       }
       task.status = body.status;
+      shareReview(project, actorId, task);
       activity(project, body.status === 'done' ? 'accepted' : 'reopened', actorId, { taskId: task.id });
       return task;
     }
@@ -215,7 +220,10 @@ export function handleProjects({ req, route, body, store, person, localRequest =
       const bridge = bridgeFor(state, project, actorId, itemId);
       bridge.revokedAt = now();
       bridge.candidates = [];
-      for (const agent of project.members.filter(item => item.bridgeId === bridge.id)) agent.disabled = true;
+      for (const agent of project.members.filter(item => item.bridgeId === bridge.id)) {
+        agent.disabled = true;
+        if (state.ideReporters) delete state.ideReporters[agent.id];
+      }
       for (const run of project.runs) {
         if (['queued', 'running'].includes(run.status) && memberOf(project, run.targetId)?.bridgeId === bridge.id) {
           run.status = 'cancelled';
