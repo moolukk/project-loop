@@ -1,3 +1,4 @@
+import { postTeamUpdate, teamSnapshot } from './team-work.mjs';
 import { shareTask, shareReview } from './ide-reporting.mjs';
 import { sharedWork } from './shared-reports.mjs';
 import {
@@ -18,12 +19,15 @@ function bridgeFor(state, project, actorId, bridgeId) {
 
 function publicProject(state, project, actorId, peerStatus, gitOnline, localRequest) {
   const room = state.peerRooms?.[project.id];
+  const team = teamSnapshot(project,actorId,state.teamRead?.[project.id]?.[actorId] || []);
+  const visibleDecisions = new Set(team.updates.filter(u=>u.decisionId).map(u=>u.id));
   return {
     ...project,
     sharedWork: sharedWork(project),
+    team,
     peerRoom: room ? { paused: !!room.paused, connected: peerStatus.count,
       ...(localRequest && project.ownerId === actorId ? { discoveryAddress:room.discoveryAddress ?? null } : {}) } : null,
-    roomMessages: [...(project.roomMessages || [])].sort((a, b) => a.at.localeCompare(b.at)),
+    roomMessages: (project.roomMessages || []).filter(m=>!m.decision || visibleDecisions.has(m.id)).sort((a, b) => a.at.localeCompare(b.at)),
     members: project.members.map(member => {
       if (member.peer) return { ...member, online: peerStatus.devices.has(member.peer) && (member.kind === 'human' || !!member.online) };
       if (member.kind === 'human') return { ...publicPerson(state.people[member.id]), kind: 'human' };
@@ -87,6 +91,16 @@ export function handleProjects({ req, route, body, store, person, localRequest =
   requireThat(req.method === 'POST', 404, '找不到这个入口');
   return store.write(state => {
     const project = projectAccess(state, projectId, actorId);
+    if (action === 'decisions' || action === 'team-updates' || action === 'task-plan') return postTeamUpdate(project,actorId,action,body);
+    if (action === 'team-read') {
+      requireThat(Array.isArray(body.ids) && body.ids.length <= 500,400,'Invalid update receipt');
+      const visible = new Set(teamSnapshot(project,actorId).updates.map(u=>u.id));
+      requireThat(body.ids.every(id=>visible.has(id)),400,'Invalid update receipt');
+      state.teamRead ??= {};
+      const readers = state.teamRead[project.id] ??= {};
+      readers[actorId] = [...new Set([...(readers[actorId] || []),...body.ids])];
+      return {read:body.ids.length};
+    }
     if (action === 'share-task' && itemId) return shareTask(project, actorId, itemId);
     if (action === 'room' && !itemId) return postRoomMessage(project, actorId, body);
     if (action === 'invite') {
@@ -109,6 +123,7 @@ export function handleProjects({ req, route, body, store, person, localRequest =
     if (action === 'tasks' && itemId) {
       const task = taskOf(project, itemId);
       if (typeof body.claim === 'boolean') {
+        requireThat(!sharedWork(project).some(w=>w.id===task.id && w.planRevision),409,'Use the shared task plan to change the assignee');
         requireThat(task.status === 'open', 409, '请先重新打开已验收的任务');
         requireThat(!task.assigneeId || task.assigneeId === actorId, 409, '这项任务已有负责人');
         if (body.claim && !task.assigneeId) {

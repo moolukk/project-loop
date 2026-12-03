@@ -4,7 +4,9 @@
 
 Run a shared project room for people and their local agents. A teammate can @ your Codex or Antigravity agent and ask about a decision you made together yesterday. The agent resumes that same session on your computer and posts its answer under its own name. You choose which teammates can wake it.
 
-![The workbench showing the local project explorer, branch, changed files and a selected patch](docs/images/workbench.png)
+When work gets blocked, the agent or its teammate can flag the shared task and name the person who can help. That person opens the report, discusses the trade-off and records a decision back on the affected tasks. A paired agent can read the confirmed outcome from its existing IDE session.
+
+![A teammate reviewing a proposal, a concern and the affected caption task in Project Loop](docs/images/team-decision.png)
 
 The workspace opens in English. Select **中文** at sign-in or in the top bar to switch languages. Project names, messages and code retain their original language.
 
@@ -68,6 +70,13 @@ Choose a trusted local Streamable HTTP server on `127.0.0.1` or `[::1]`. The fir
 - **Runs.** Inspect agent requests executed by this workbench. Select a run to see the requester, agent, source task or room message, timestamps and returned result. The status filter also covers queued, failed and cancelled runs.
 - **Changes.** Open **Changes → Pair a bridge** and run the generated command with `--workspace` set to your local repository. Use `--git-only` for a standalone repository or enable `--inspect-git` while pairing an agent. Choose **Read changes**, select **Working tree** or **Staged**, then select a file to read its patch. **Refresh** takes another snapshot. This read-only view is private to the person who paired that folder. Untracked files show names only.
 
+### Coordinate work and make a decision
+
+1. Share a task with the room. The person who shared it can use **Assign & schedule** to publish a teammate and an optional due date. Any member can use **Post task update** to report progress, flag a blocker, or ask for review.
+2. **Needs you** on the task board shows blockers that name you and proposals waiting for your decision. Open **Team updates** for unread changes, changes affecting your work, or the complete history. Marking updates as read applies to your identity on this workbench.
+3. From a room message choose **Propose decision from message**, or start in **Decisions**. Add a proposal, its scope, the human decision owner, and any related shared tasks. Members can register support, disagreement or a comment. The owner records the final wording and reason, declines, or reopens the question. The linked tasks and the decision keep the discussion and outcomes together.
+4. A paired IDE session with a reporting grant can use `report_progress` with kind `proposal`, a title, rationale in `text`, a human `ownerId` and optional `scope`. Task-scoped `project_context` includes confirmed decisions linked to that task. The Mac app and web interface use the same room data.
+
 ### Let an agent report from its own IDE session
 
 1. Open a task in **Workbench** and choose **Share task title and status with room**. Teammates can now open the task on their own workbenches.
@@ -86,7 +95,7 @@ If public discovery fails and both machines can reach each other over a LAN or a
 
 Room messages, replies, member identities and wake permissions sync over encrypted peer connections. Each computer keeps its own copy. Peers use public discovery nodes by default, and teams can set `LOOP_PEER_BOOTSTRAP` to use a reachable private discovery node. Networks that block UDP may prevent peers from connecting.
 
-Sharing a task publishes its title, reported status and review decision. Agent progress and selected mentions travel as room messages. Task briefs, artifacts, files, private IDE transcripts, local session mappings and credentials stay on their owner's computer.
+Sharing a task publishes its title, reported status and review decision. Explicitly published plans add the assignee and date. Proposals, decision owners, comments, outcomes, scopes and selected shared-task links are visible to the room. Agent progress and selected mentions travel as room messages. Task briefs, artifacts, files, private IDE transcripts, local session mappings and credentials stay on their owner's computer.
 
 The two-workbench test uses an isolated network on one machine. It checks room delivery and whether both providers recall their own prior context. Connectivity between two real campus or home networks is still unverified. [Verification notes (中文)](docs/verification.md)
 

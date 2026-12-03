@@ -30,7 +30,7 @@ export function MentionNames({ ids, members, me }) {
 
 export function ReportList({ project, me, reports, enterRoom }) {
   const { t, locale } = useLocale();
-  if (!reports.length) return <p className="desk-placeholder">{t('No IDE updates yet.','暂时没有来自 IDE 的进度更新。')}</p>;
+  if (!reports.length) return <p className="desk-placeholder">{t('No task updates yet.','暂时没有任务进展。')}</p>;
   return <ol className="report-list">{reports.map(report => {
     const name = project.members.find(member => member.id === report.agentId)?.name || 'Agent';
     return <li key={report.messageId}><button onClick={() => enterRoom(report.messageId)}>
@@ -46,7 +46,7 @@ export function ReportList({ project, me, reports, enterRoom }) {
 export function SharedTaskUpdates({ work, project, me, enterRoom }) {
   const { t } = useLocale();
   return <section className="task-shared-updates">
-    <header><h3><MessageSquare size={15}/>{t('IDE updates', 'IDE 进度')}</h3>
+    <header><h3><MessageSquare size={15}/>{t('Task updates', '任务进展')}</h3>
       <button className="source-ref" onClick={() => enterRoom(work.shareMessageId)}><Share2 size={13}/>{t('Shared in room','已分享到群')}<ArrowUpRight size={12}/></button></header>
     <ReportList {...{project, me, enterRoom}} reports={work.reports.toReversed()}/>
   </section>;
@@ -54,8 +54,8 @@ export function SharedTaskUpdates({ work, project, me, enterRoom }) {
 
 export function personalMentions(project, personId) {
   const titles = new Map((project.sharedWork || []).map(work => [work.id, work.title]));
-  return (project.roomMessages || []).filter(m => m.report?.mentionIds?.includes(personId))
-    .map(m => ({...m.report, messageId:m.id, agentId:m.actorId, text:m.text, at:m.at, taskTitle:titles.get(m.report.taskId)})).reverse();
+  return (project.roomMessages || []).filter(m => (m.report || m.humanUpdate)?.mentionIds?.includes(personId))
+    .map(m => ({...(m.report || m.humanUpdate), messageId:m.id, agentId:m.actorId, text:m.text, at:m.at, taskTitle:titles.get((m.report || m.humanUpdate).taskId)})).reverse();
 }
 
 export function MentionsPanel({ reports, project, me, enterRoom }) {

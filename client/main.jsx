@@ -1,3 +1,4 @@
+import { DecisionDetail, ProposalForm, TaskCollaboration, TaskPlanForm, WorkUpdateForm } from './TeamWork.jsx';
 import { nativeMac, nodeTool } from './local-command.js';
 import { SelectField } from './SelectField.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -196,7 +197,7 @@ function TaskTitle({ project, task, me, onEditStatus, onClaim, copyLink, enterRo
       <MessageSquare size={14}/>{t('View source message', '查看来源消息')}<ArrowUpRight size={12}/>
     </button>}
     <div className="assignee"><User size={15} /><span>{task.assigneeId ? t('Assigned to', '负责人') + ' · ' + memberName(project, task.assigneeId, t) : t('Unassigned', '尚未分配负责人')}</span>
-      {!complete && (!task.assigneeId || task.assigneeId === me.id) && <button onClick={() => onClaim(!task.assigneeId)}>
+      {!complete && !project.sharedWork?.some(w=>w.id===task.id && w.planRevision) && (!task.assigneeId || task.assigneeId === me.id) && <button onClick={() => onClaim(!task.assigneeId)}>
         {task.assigneeId ? t('Release task', '释放任务') : t('Claim task', '接手任务')}</button>}</div>
     {task.acceptance && <div className="acceptance"><ListFilter size={17} /><div><strong>{t('Acceptance criteria', '验收要求')}</strong><p>{task.acceptance}</p></div></div>}
     {complete && <p className="review-by"><Check size={14} /> {memberName(project, task.reviewedBy, t)} {t('accepted this task ·', '已验收 ·')} {formatTime(task.reviewedAt, locale)}</p>}
@@ -273,6 +274,7 @@ function TaskView({ project, task, me, runAction, open, notify, enterRoom }) {
   return <section className="task-view">
     <div className="task-top"><TaskTitle project={project} task={task} me={me} enterRoom={enterRoom} copyLink={() => notify(writeClipboard(location.href), ['Task link copied.', '已复制任务链接'])} onClaim={claim => runAction(`tasks/${task.id}`, { claim })}
       onEditStatus={() => runAction(`tasks/${task.id}`, { status: task.status === 'done' ? 'open' : 'done' })} /></div>
+    {shared && <TaskCollaboration {...{me,project,open}} work={shared}/>}
     {shared ? <SharedTaskUpdates work={shared} {...{project, me, enterRoom}}/> : task.status !== 'done' && <button className="source-ref" disabled={sharing} onClick={async () => {
       setSharing(true);
       try { await runAction('share-task/' + task.id, {}); }
@@ -593,7 +595,25 @@ function Workspace() {
   const [projectId, setProjectId] = useState('');
   const [taskId, setTaskId] = useState('');
   const [view, setView] = useState('overview');
-  const [modal, open] = useState(null);
+  const [modal, setModal] = useState(null);
+  const open = useCallback(next => {
+    const url = new URL(location.href);
+    if (next?.type === 'decision') url.searchParams.set('decision',next.id.slice(-36));
+    else url.searchParams.delete('decision');
+    if (url.href !== location.href) history.replaceState(null,'',url);
+    setModal(next);
+  }, []);
+  useEffect(() => {
+    function restoreDecision() {
+      const url = new URL(location.href), key = url.searchParams.get('decision');
+      if (!key || !project || project.id !== url.searchParams.get('project')) return;
+      const matches = project.team?.decisions.filter(d=>d.id.slice(-36) === key);
+      if (matches?.length === 1) setModal(previous=>previous?.type==='decision' && previous.id===matches[0].id ? previous : {type:'decision',id:matches[0].id});
+    }
+    restoreDecision();
+    window.addEventListener('popstate',restoreDecision);
+    return ()=>window.removeEventListener('popstate',restoreDecision);
+  },[project]);
   const close = useCallback(() => open(null), []);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -647,6 +667,7 @@ function Workspace() {
     if (pane === 'room' && typeof messageId === 'string' && messageId) url.hash = 'message=' + encodeURIComponent(messageId);
     else if (push || pane !== 'room' || url.searchParams.get('project') !== id) url.hash = '';
     url.searchParams.delete('login');
+    if (push || url.searchParams.get('project') !== id) url.searchParams.delete('decision');
     for (const [key, value] of Object.entries({ project: id, task, view: ['activity','room','mentions'].includes(pane) ? pane : '' })) {
       if (value) url.searchParams.set(key, value);
       else url.searchParams.delete(key);
@@ -791,6 +812,28 @@ function Workspace() {
   const shared = current?.sharedWork?.find(item => item.id === taskId);
   const desk = new URLSearchParams(location.search).get('desk');
   let dialog;
+  if (current && modal?.type === 'propose') dialog = <Modal title={t('Propose decision','发起决策')} close={close}>
+    <ProposalForm project={current} me={me} source={current.roomMessages.find(m=>m.id===modal.sourceId)} taskId={modal.taskId} runAction={action} open={open}/>
+  </Modal>;
+  if (current && modal?.type === 'decision') {
+    const item = current.team.decisions.find(d=>d.id===modal.id);
+    if (item) dialog = <Modal title={t('Project decision','项目决策详情')} close={close}>
+      <DecisionDetail key={item.id} {...{item,me}} project={current} runAction={action} copyLink={()=>notify(writeClipboard(location.href),['Decision link copied.','已复制决策链接。'])}
+        goRoom={id=>{close();enterRoom(id);}} goTask={id=>{close();selectTask(id);}}/>
+    </Modal>;
+  }
+  if (current && modal?.type === 'task-plan') {
+    const work = current.sharedWork.find(w=>w.id===modal.id);
+    if (work) dialog = <Modal title={t('Assign & schedule','安排分工')} close={close}>
+      <TaskPlanForm key={work.planRevision || work.id} project={current} work={work} runAction={action} close={close}/>
+    </Modal>;
+  }
+  if (current && modal?.type === 'work-update') {
+    const work = current.sharedWork.find(w=>w.id===modal.id);
+    if (work) dialog = <Modal title={t('Post task update','更新任务进展')} close={close}>
+      <WorkUpdateForm key={work.cycleId} project={current} work={work} runAction={action} close={close}/>
+    </Modal>;
+  }
   if (modal?.type === 'project') dialog = <Modal title={t('Create project', '创建项目')} close={close}>
     <TextForm fields={[
       { key: 'name', label: t('Project name', '项目名称'), required: true, max: 70, placeholder: t('e.g. Launch Studio', '例如，Launch Studio') },
@@ -892,10 +935,11 @@ function Workspace() {
             {task ? <TaskView enterRoom={enterRoom} notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /> :
               <section className="task-view"><div className="task-top"><div className="status-line"><span className="task-number">{t('Shared task','共享任务')}</span>
                 <span className="tag">{phaseText(taskPhase(current,shared),t)}</span></div><h1>{shared.title}</h1></div>
+                <TaskCollaboration me={me} project={current} work={shared} open={open}/>
                 <SharedTaskUpdates work={shared} project={current} me={me} enterRoom={enterRoom}/>
               </section>}</> :
           (desk === 'relay' || desk === 'proof') ? <DeskPreview key={projectId} mode={desk} project={current} who={id => memberName(current, id, t)} open={open} selectTask={selectTask}/> :
-          <Overview local={config.peerCapable} enterRoom={enterRoom} key={projectId} who={id => memberName(current, id, t)} me={me} project={current} open={open} selectTask={selectTask} /> :
+          <Overview runAction={action} local={config.peerCapable} enterRoom={enterRoom} key={projectId} who={id => memberName(current, id, t)} me={me} project={current} open={open} selectTask={selectTask} /> :
           <section className="overview empty-project"><Folder size={25} /><h1>{fetching || projectId ? t('Loading project…', '正在载入项目…') : t('Create your first project', '创建你的第一个项目')}</h1>
             {!fetching && !projectId && <><p className="muted">{t('Set a project goal, then invite teammates and connect agents.', '从一个清楚的项目目标开始，再邀请同事和 Agent 加入。')}</p><Button variant="primary" icon={Plus} onClick={() => open({ type: 'project' })}>{t('Create project', '创建项目')}</Button>{config.peerCapable && <Button icon={Link2} onClick={() => open({ type: 'join-device' })}>{t('Enter room code', '输入群码')}</Button>}</>}</section>}
       </main>

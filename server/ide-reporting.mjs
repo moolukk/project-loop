@@ -1,3 +1,4 @@
+import { postTeamUpdate, projectDecisions } from './team-work.mjs';
 import { fileURLToPath } from 'node:url';
 import { field, hash, id, memberOf, now, projectAccess, requireThat, secret, taskOf } from './store.mjs';
 import { reportKinds, sharedWork } from './shared-reports.mjs';
@@ -90,8 +91,16 @@ export function handleIdeReport({req, path, body, store}) {
     if (context) {
       checkFields(body, []);
       return {project:{id:project.id, name:project.name}, agent:{id:agent.id, name:agent.name, provider:agent.provider || 'codex', sessionId:agent.threadId},
-        taskId:grant.taskId, tasks:task ? [{id:task.id, title:task.title, kind:task.kind, accepted:task.accepted}] : [],
+        taskId:grant.taskId, decisions:task ? projectDecisions(project).items.filter(d=>d.state==='confirmed' && d.taskIds.includes(task.id))
+          .map(({title,scope,outcome})=>({title,scope,outcome})) : [], tasks:task ? [{id:task.id, title:task.title, kind:task.kind, accepted:task.accepted}] : [],
         teammates:humans.map(m => ({id:m.id, name:state.people[m.id]?.name ?? m.name}))};
+    }
+    if (body.kind === 'proposal') {
+      checkFields(body,['eventId','kind','text','taskId','title','scope','ownerId']);
+      requireThat(body.taskId === undefined || body.taskId === grant.taskId,403,'This task is outside the reporting grant.');
+      const result = postTeamUpdate(project,agent.id,'decisions',{kind:'propose',requestId:body.eventId,title:body.title,
+        text:body.text,scope:body.scope || '',ownerId:body.ownerId,taskIds:grant.taskId ? [grant.taskId] : []});
+      return {messageId:result.id};
     }
     checkFields(body, ['eventId','kind','text','taskId','mentionIds']);
     requireThat(typeof body.eventId === 'string' && uuid.test(body.eventId), 400, 'A stable event UUID is required.');

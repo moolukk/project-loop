@@ -1,6 +1,7 @@
+import { teamLabel } from './TeamWork.jsx';
 import { SelectField } from './SelectField.jsx';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, AtSign, Code2, ListPlus } from 'lucide-react';
+import { ArrowUp, AtSign, Code2, Gavel, ListPlus } from 'lucide-react';
 import { formatTime, useLocale } from './i18n.jsx';
 import { localizeError } from './i18n-errors.js';
 import { roomAgentLabels, roomMention } from './room-mentions.js';
@@ -79,7 +80,7 @@ export function ProjectRoom({ project, me, runAction, open, selectTask, readMent
   }, []);
 
   useEffect(() => {
-    const unread = messages.filter(m => m.report?.mentionIds?.includes(me.id) && !readMentions.has(m.id));
+    const unread = messages.filter(m => (m.report || m.humanUpdate)?.mentionIds?.includes(me.id) && !readMentions.has(m.id));
     if (!unread.length) return;
     const observer = new IntersectionObserver(entries => {
       if (document.visibilityState !== 'visible') return;
@@ -129,25 +130,30 @@ export function ProjectRoom({ project, me, runAction, open, selectTask, readMent
         const author=members.get(m.actorId), agent=author?.kind==='agent', run=runs.get(m.runId);
         const mine = m.actorId === me.id || (agent && author.ownerId === me.id);
         const parent=byId.get(m.replyTo);
-        const workId = m.report?.taskId || m.taskShare?.taskId || m.taskReview?.taskId;
+        const report = m.report || m.humanUpdate;
+        const decision = m.decision && project.team?.decisions.find(d=>d.id === (m.decision.decisionId || m.id));
+        const workId = report?.taskId || m.taskShare?.taskId || m.taskReview?.taskId || m.taskPlan?.taskId;
         const work = workId && project.sharedWork?.find(item => item.id === workId);
         const deliveryLabel=deliveryLabels[run?.status || m.delivery];
         return <article className="room-message" id={anchorFor(m.id)} data-message-id={m.id} tabIndex={-1} data-linked={linkedId === m.id || undefined} data-side={mine ? 'mine' : 'theirs'} data-author={agent ? 'agent' : 'human'} key={m.id}>
           <span className={'avatar sm '+(agent?'agent':'human')} aria-hidden="true">{agent?<Code2 size={15}/>:Array.from(author?.name || t('Member','人'))[0]}</span>
           <div className="message-body">
             <header><strong>{labelFor(m.actorId) || t('Project member','项目成员')}</strong>{agent && <small>{mine ? t('Your agent','你的 Agent') : 'Agent'}</small>}<time dateTime={m.at}>{formatTime(m.at,locale)}</time>
+              {!decision && <button type="button" className="room-create-task" title={t('Propose decision from message','从消息发起决策')} aria-label={t('Propose decision from message','从消息发起决策')} onClick={()=>open({type:'propose',sourceId:m.id,taskId:work?.id})}><Gavel size={14}/></button>}
               <button type="button" className="room-create-task" title={createTaskLabel} aria-label={createTaskLabel} onClick={() => open({type:'task',sourceMessageId:m.id})}><ListPlus size={15}/></button>
             </header>
             <div className="message-bubble">
               {parent && <span className="room-quote">{labelFor(parent.actorId) || t('Project member','项目成员')} · {parent.text}</span>}
-              {(m.report || work) && <div className="room-work-reference">
+              {decision && <div className="room-work-reference"><span>{teamLabel(m.decision.kind,t)}</span><button onClick={()=>open({type:'decision',id:decision.id})}>{decision.title}</button></div>}
+              {(report || work) && <div className="room-work-reference">
+                {m.taskPlan && <span>{t('Updated task plan','更新分工')} · {labelFor(m.taskPlan.assigneeId) || t('Unassigned','未分配')}{m.taskPlan.due && ' · '+m.taskPlan.due}</span>}
                 {m.taskShare && <span>{t('Shared task','分享了任务')}</span>}
                 {m.taskReview && <span>{m.taskReview.accepted ? t('Accepted task','验收了任务') : t('Reopened task','重新打开了任务')}</span>}
-                {m.report && <ReportLabel kind={m.report.kind}/>}
+                {report && <ReportLabel kind={report.kind}/>}
                 {work && <button onClick={() => selectTask(work.id)}>{work.title}</button>}
               </div>}
-              {(!(m.taskShare || m.taskReview) || !work) && <p>{m.targetId && <b>@{labelFor(m.targetId)} </b>}{m.text}</p>}
-              <MentionNames ids={m.report?.mentionIds} members={project.members} me={me}/>
+              {(!(m.taskShare || m.taskReview || m.taskPlan) || !work) && <p>{m.targetId && <b>@{labelFor(m.targetId)} </b>}{m.text}</p>}
+              <MentionNames ids={report?.mentionIds} members={project.members} me={me}/>
             </div>
             {deliveryLabel && <small className="room-status">{run?.error ? localizeError(run.error,locale) : t(...deliveryLabel)}</small>}
           </div>

@@ -91,6 +91,17 @@ const fields = new Map([
 ]);
 
 const bilingualErrors = new Map([
+  ['Only the task publisher can schedule it', ['Only the task publisher can schedule it', '仅共享该任务的成员可调整分工和日期。']],
+  ['Task plan has changed', ['Task plan has changed', '任务分工已变更，请查看最新版本。']],
+  ['Use the shared task plan to change the assignee', ['Use the shared task plan to change the assignee', '请在共享任务的分工中调整负责人。']],
+  ['Invalid due date', ['Invalid due date', '请输入有效的截止日期。']],
+  ['Decision changed. Review the current version.', ['Decision changed. Review the current version.', '决定已变更，请查看最新版本。']],
+  ['Only the decision owner can resolve or reopen this proposal', ['Only the decision owner can resolve or reopen this proposal', '仅指定决策人可确认、不采纳或重开提案。']],
+  ['Select shared tasks', ['Select shared tasks', '请选择已共享的任务。']],
+  ['Select a decision owner', ['Select a decision owner', '请选择一位项目成员负责决定。']],
+  ['Review the current shared task before posting', ['Review the current shared task before posting', '任务状态已变更，请查看最新状态后再发布。']],
+  ['Unknown source message', ['Unknown source message', '找不到来源消息。']],
+  ['Decision not found', ['Decision not found', '找不到这项决定。']],
   ['Manage reporting on your local workbench.', ['Manage reporting on your local workbench.', '请在本机工作台管理主动汇报权限。']],
   ['An active pairing to your own local agent session is required.', ['Connect your own local agent session first.', '请先接入你自己的本地 Agent 会话。']],
   ['Choose a task shared with this project room.', ['Choose a task shared with this project room.', '请选择已经分享到本群的任务。']],

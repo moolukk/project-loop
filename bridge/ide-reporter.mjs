@@ -8,10 +8,10 @@ const {values} = parseArgs({options:{profile:{type:'string'},'profiles-dir':{typ
 const profile = await loadProfile(values.profile, values['profiles-dir']);
 const versions = ['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
 const info = {name:'project_loop_report',version:'1.0.0'};
-const instructions = 'While working locally, proactively share concrete milestones in the project room. Report a blocker as soon as you need a teammate and mention the person who can unblock you. The team receives only the explicit report. Use project_context for task and teammate IDs. With a room-only grant, post progress and mention the person needed for help; blocked and ready require a bound task.';
+const instructions = 'While working locally, proactively share concrete milestones in the project room. Report a blocker as soon as you need a teammate and mention the person who can unblock you. The team receives only the explicit report. Use project_context for task and teammate IDs. With a room-only grant, post progress and mention the person needed for help; blocked and ready require a bound task. Read confirmed decisions for the assigned task in project_context. To suggest a choice, use proposal with title, scope and a human ownerId; only that person can confirm it.';
 const tools = [
   {name:'project_context',description:'Read the room, assigned task and teammates you can mention when reporting local work.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
-  {name:'report_progress',description:instructions+' Publish one update per milestone. Use ready when the result is ready to review.',inputSchema:{type:'object',additionalProperties:false,properties:{kind:{type:'string',enum:['progress','blocked','ready']},text:{type:'string',description:'A short public update for project teammates.'},taskId:{type:'string',description:'Optional assigned task ID from project_context.'},mentionIds:{type:'array',items:{type:'string'},description:'Project human member IDs from project_context.'}},required:['kind','text']}},
+  {name:'report_progress',description:instructions+' Publish one update per milestone. Use ready when the result is ready to review.',inputSchema:{type:'object',additionalProperties:false,properties:{kind:{type:'string',enum:['progress','blocked','ready','proposal']},title:{type:'string',description:'Proposal question.'},ownerId:{type:'string',description:'Human decision owner for a proposal.'},scope:{type:'string',description:'Where a proposal applies.'},text:{type:'string',description:'A short public update for project teammates.'},taskId:{type:'string',description:'Optional assigned task ID from project_context.'},mentionIds:{type:'array',items:{type:'string'},description:'Project human member IDs from project_context.'}},required:['kind','text']}},
 ];
 let initialized = false;
 const send = (id, body) => process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,...body})+'\n');
@@ -19,14 +19,14 @@ const content = data => ({content:[{type:'text',text:JSON.stringify(data)}]});
 
 async function call({name, arguments:args = {}}) {
   if (name === 'project_context') {
-    const {agent,project,tasks,teammates,taskId} = await verifiedContext(profile);
-    return content({agent:{id:agent.id,name:agent.name},project:{id:project.id,name:project.name},taskId,
+    const {agent,project,tasks,teammates,taskId,decisions} = await verifiedContext(profile);
+    return content({agent:{id:agent.id,name:agent.name},project:{id:project.id,name:project.name},taskId,decisions,
       tasks:tasks.map(({id,title,kind,accepted})=>({id,title,kind,accepted})),
       teammates:teammates.map(({id,name})=>({id,name}))});
   }
   if (name !== 'report_progress') throw Error('Unknown reporting tool.');
-  const {kind,text,taskId,mentionIds} = args;
-  const body = {eventId:randomUUID(),kind,text,taskId,mentionIds};
+  const {kind,text,taskId,mentionIds,title,scope,ownerId} = args;
+  const body = {eventId:randomUUID(),kind,text,taskId,mentionIds,title,scope,ownerId};
   for (let attempt = 0; ; attempt++) {
     try {
       const result = await profile.post('publish', body);

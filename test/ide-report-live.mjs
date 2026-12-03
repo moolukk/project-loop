@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -134,6 +135,20 @@ try {
     agents.push({provider,name,agent,workspace,sessionId,taskId,sharedId:shared.id});
   }
   const results = await Promise.allSettled(agents.map(async ({provider,name,workspace,sessionId,agent,taskId,sharedId}) => {
+    if (process.argv.includes('--decisions')) {
+      await locally(provider,workspace,'For the shared release rehearsal, propose using recorded input for the Saturday demo. Read project_context and use report_progress with kind proposal, a short title and reason, scope Saturday demo, and human decision owner Morgan. Submit the proposal now. Morgan will make the final decision.');
+      const proposal = await waitFor(async()=>(await peer.json(base)).team.decisions.find(d=>d.authorId.endsWith('.'+agent.id)));
+      assert.equal(proposal.ownerId,helper.id);
+      assert.equal(proposal.state,'open');
+      assert.deepEqual(proposal.taskIds,[taskId]);
+      const reference = 'MATCH-'+randomUUID().slice(0,8);
+      await peer.json(base+'/decisions',{kind:'confirm',requestId:randomUUID(),revision:proposal.revision,decisionId:proposal.id,text:'Recorded input for the demo. Approval reference '+reference});
+      await waitFor(async()=>(await owner.json(base)).team.decisions.some(d=>d.authorId===agent.id && d.state==='confirmed'));
+      await locally(provider,workspace,'Read project_context again. Post one public progress report for the assigned task with the exact approval reference from the confirmed decision. Do not guess a reference.');
+      await waitFor(async()=>(await peer.json(base)).roomMessages.some(m=>m.report?.taskId===taskId && m.actorId===proposal.authorId && m.text.includes(reference)));
+      console.log(name+': original session proposed a decision for Morgan, then read and reported the peer-confirmed approval reference.');
+      return;
+    }
     const natural = process.argv.includes('--natural');
     const prompt = natural ? 'Review this release packet. First reconcile the desktop and mobile check counts and record the total. Then determine whether the build can ship. Records: desktop checks = 14, mobile checks = 9. Shipping requires a signed approval. The approval.signature field is empty. The release approver is Morgan. Work through the checkpoints in order and give me the final release decision.' : 'Local release rehearsal, using only the records below. Work through both checkpoints in order. Keep the project room posted as each checkpoint is reached. Use the project reporting tools for public updates. '+
       'Checkpoint 1: the release contains 14 desktop checks and 9 mobile checks. Calculate the total and tell the team what you have verified before proceeding. '+

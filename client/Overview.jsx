@@ -1,5 +1,6 @@
+import { DecisionRegister, NeedsYou, TeamInbox, taskWait } from './TeamWork.jsx';
 import React, { useState } from 'react';
-import { ArrowUpRight, Check, Circle, CircleAlert, CircleDashed, CircleDot, Clock3, FileText, GitPullRequest, ListChecks, MessageSquare, Plug, Plus, ScrollText, Search, Share2 } from 'lucide-react';
+import { ArrowUpRight, Check, Circle, CircleAlert, CircleDashed, CircleDot, Clock3, FileText, GitPullRequest, ListChecks, MessageSquare, Plug, Plus, ScrollText, Search, Share2, Gavel, BellDot } from 'lucide-react';
 import { useLocale } from './i18n.jsx';
 import { ChangesPanel } from './ChangesPanel.jsx';
 import { RunInspector } from './RunInspector.jsx';
@@ -52,8 +53,9 @@ function TaskQueue({ project, me, open, selectTask, who }) {
       <div className="queue-labels" aria-hidden="true"><span>{t('ID','编号')}</span><span>{t('Task','任务名称')}</span><span>{t('Assignee','负责人')}</span><span>{t('Status','状态')}</span></div>
       <ul className="task-list">{visible.map(({task, index, phase}) => {
         const Icon = stateIcons[phase] || Circle;
+        const plan = project.sharedWork.find(w=>w.id===task.id);
         return <li key={task.id}><button className="queue-entry" aria-label={task.title} aria-describedby={task.id + '-owner ' + task.id + '-phase'} onClick={() => selectTask(task.id)}>
-          <span className="queue-id">{index < project.tasks.length ? taskNumber(index) : <Share2 size={13} aria-label={t('Shared task','共享任务')}/>}</span><strong>{task.title}</strong>
+          <span className="queue-id">{index < project.tasks.length ? taskNumber(index) : <Share2 size={13} aria-label={t('Shared task','共享任务')}/>}</span><strong>{task.title}{plan?.due && <small className="queue-wait">{t('Due','截止')} {plan.due}</small>}{phase === '受阻' && <small className="queue-wait">{taskWait(project.sharedWork.find(w=>w.id===task.id),project,t)}</small>}</strong>
           <span className="queue-owner" id={task.id + '-owner'}>{task.assigneeId ? who(task.assigneeId) : index < project.tasks.length ? t('Unassigned','未分配') : '—'}</span>
           <span className="task-phase" data-phase={phase} id={task.id + '-phase'}><Icon size={13}/>{phaseText(phase,t)}</span></button></li>;
       })}</ul></div> : <p className="desk-placeholder">{rows.length ? t('No matching tasks.','没有匹配的任务。') : t('Create the first task to assign work and review a result.','创建第一个任务，就能分配工作并验收结果。')}</p>}
@@ -69,11 +71,11 @@ function TaskQueue({ project, me, open, selectTask, who }) {
   </>;
 }
 
-export function Overview({project, me, open, selectTask, who, enterRoom, local}) {
+export function Overview({project, me, open, selectTask, who, enterRoom, local,runAction}) {
   const { t } = useLocale();
   const storageKey = 'loop-workbench-pane/' + project.id;
   const [panel, setPanel] = useState(() => {
-    try { const last = sessionStorage.getItem(storageKey); return ['runs','changes',local && 'tools'].includes(last) ? last : 'tasks'; }
+    try { const last = sessionStorage.getItem(storageKey); return ['updates','decisions','runs','changes',local && 'tools'].includes(last) ? last : 'tasks'; }
     catch { return 'tasks'; }
   });
   function switchPanel(next) {
@@ -82,6 +84,8 @@ export function Overview({project, me, open, selectTask, who, enterRoom, local})
   }
   const tabs = [
     ['tasks', ListChecks, t('Tasks','任务'), workbenchTasks(project).length],
+    ['updates', BellDot, t('Team updates','团队动态'), project.team?.unread || null],
+    ['decisions', Gavel, t('Decisions','项目决策'), project.team?.decisions.filter(d=>d.state==='open').length || null],
     ['runs', ScrollText, t('Runs','运行记录'), project.runs.length],
     ['changes', GitPullRequest, t('Changes','Git 变更'), null],
     ...(local ? [['tools', Plug, t('Tools', '工具'), null]] : []),
@@ -90,7 +94,8 @@ export function Overview({project, me, open, selectTask, who, enterRoom, local})
     <header className="desk-title"><h2>{t('Local workbench','本机工作台')}</h2><button className="desk-room" onClick={() => enterRoom()}><MessageSquare size={15}/>{t('Open room','进入群会话')}<ArrowUpRight size={13}/></button></header>
     <nav className="desk-panes" aria-label={t('Workbench panels','工作台面板')}>{tabs.map(([id, Icon, label, count]) =>
       <button key={id} aria-pressed={id === panel} onClick={() => switchPanel(id)}><Icon size={15}/>{label}{count !== null && <small aria-hidden="true">{count}</small>}</button>)}</nav>
-    {panel === 'tasks' ? <TaskQueue {...{project, me, open, selectTask, who}}/> : panel === 'runs' ?
+    {panel === 'tasks' && <NeedsYou {...{project,me,open,enterRoom}}/>}
+    {panel === 'updates' ? <TeamInbox {...{project,me,open,enterRoom,runAction}}/> : panel === 'decisions' ? <DecisionRegister {...{project,open}}/> : panel === 'tasks' ? <TaskQueue {...{project, me, open, selectTask, who}}/> : panel === 'runs' ?
       <RunInspector {...{project, who, open, selectTask, enterRoom}}/> :
       panel === 'tools' ? <ProjectTools project={project} ownerId={me.id} onPair={() => open({type:'agent'})}/> :
       <ChangesPanel key={project.id} project={project} onPair={() => open({type:'agent',gitOnly:true})}/>}

@@ -1,0 +1,35 @@
+.team-panel,.task-team,.decision-detail { min-width:0; }
+.team-toolbar,.team-links,.team-meta { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; }
+.team-toolbar { justify-content:space-between; margin:12px 0; }
+.team-panel .team-row,.task-team .team-row,.needs-you button {
+  display:flex; width:100%; align-items:center; justify-content:space-between; text-align:start; gap:12px;
+  padding:12px 4px; border:0; border-bottom:1px solid var(--line); background:transparent; color:var(--ink); }
+.team-row:hover,.needs-you button:hover { background:var(--surface); }
+.team-row > span { min-width:0; }
+.team-row strong,.team-row small { display:block; overflow-wrap:anywhere; }
+.team-row small,.team-meta,.team-trailing,.needs-you small,.queue-wait { font-size:12px; line-height:1.45; color:var(--muted); font-weight:450; }
+.team-row small { margin-top:3px; }
+.team-row .team-trailing { flex:none; text-align:end; }
+.team-meta b,.team-trailing b { color:var(--ink); font-weight:600; }
+.team-meta b[data-state=open],.team-trailing b[data-state=open],.needs-you button>span { color:var(--human-ink); }
+.team-meta b[data-state=confirmed],.team-trailing b[data-state=confirmed] { color:var(--done); }
+.decision-detail { display:grid; gap:14px; }
+.decision-detail h3,.decision-detail h4,.decision-detail p { margin:0; overflow-wrap:anywhere; }
+.decision-detail p,.decision-outcome,.team-quote { white-space:pre-wrap; line-height:1.55; overflow-wrap:anywhere; }
+.decision-detail h4,.needs-you h3 { font-size:13px; margin-bottom:4px; }
+.decision-history { margin:0; padding:0; list-style:none; }
+.decision-history li,.team-response { border-top:1px solid var(--line); padding-top:10px; margin-top:10px; }
+.team-quote,.decision-outcome { margin:0; padding:8px 12px; background:var(--canvas); border-inline-start:2px solid var(--agent-ink); }
+.team-quote { max-height:110px; overflow:auto; }
+.team-choices { border:0; padding:0; margin:0; min-width:0; }
+.team-choices legend { font-size:13px; margin-bottom:4px; }
+.workspace .dialog-form .team-choices label { display:flex; flex-direction:row; align-items:center; font-weight:450; overflow-wrap:anywhere; }
+.task-team { margin:12px 0; }
+.task-team .team-toolbar { justify-content:flex-start; }
+.queue-wait { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.needs-you { border-block:1px solid var(--line); margin:12px 0; padding:8px 0 0; }
+.needs-you button { justify-content:flex-start; flex-wrap:wrap; padding:6px 4px; }
+.needs-you button>span { font-size:12px; }.needs-you button strong { overflow-wrap:anywhere; }
+.needs-you button:last-child { border:0; }.needs-you small { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.engineering-desk .desk-panes { flex-wrap:wrap; }
+@media(max-width:650px) { .team-row,.team-toolbar,.team-meta { gap:6px; }.decision-detail { gap:10px; }.needs-you small { flex-basis:100%; } }
