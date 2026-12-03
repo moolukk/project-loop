@@ -156,14 +156,18 @@ export class CodexRuntime extends EventEmitter {
       }));
   }
 
+  async verifyThread(threadId) {
+    const {thread} = await this.request('thread/read', {threadId, includeTurns:false});
+    if (!workspaceMatches(thread.cwd, this.workspace) || thread.status?.type === 'active') {
+      throw new Error('会话不属于配对目录，或正在运行');
+    }
+  }
+
   async open(threadId) {
     const policy = { cwd: this.workspace, approvalPolicy: 'never', sandbox: 'read-only' };
     let response;
     if (threadId) {
-      const { thread } = await this.request('thread/read', { threadId, includeTurns: false });
-      if (!workspaceMatches(thread.cwd, this.workspace) || thread.status?.type === 'active') {
-        throw new Error('会话不属于配对目录，或正在运行');
-      }
+      await this.verifyThread(threadId);
       response = await this.request('thread/resume', { ...policy, threadId, excludeTurns: true });
     } else {
       response = await this.request('thread/start', policy);

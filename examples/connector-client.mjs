@@ -29,11 +29,11 @@ export async function jsonRequest(url, body, { token, signal = AbortSignal.timeo
   return value;
 }
 
-async function readToken() {
+export async function readToken(prompt = 'Paste the pairing token and press Enter: ') {
   const terminal = process.stdin.isTTY;
   const wasRaw = process.stdin.isRaw;
   if (terminal) {
-    process.stderr.write('Paste the pairing token and press Enter: ');
+    process.stderr.write(prompt);
     process.stdin.setRawMode(true);
   }
   try {

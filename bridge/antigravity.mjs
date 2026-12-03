@@ -53,8 +53,9 @@ function claimSession(id) {
   return lock;
 }
 
-class DesktopSession {
-  constructor(workspace, server) {
+export class DesktopSession {
+  constructor(workspace, server, localWork) {
+    this.localWork = localWork;
     const env = { ...process.env };
     for (const key of Object.keys(env)) if (/^(LOOP_|PL_MCP_|GH_TOKEN$|GITHUB_)/.test(key)) delete env[key];
     const tools = server?.tools ?? [];
@@ -62,7 +63,8 @@ class DesktopSession {
     this.toolCalls = new Map();
     const permissions = tools.length ? { deny: deniedActions, allow: tools.map(tool => 'mcp(' + server.name + '/' + tool + ')') }
       : { deny: [...deniedActions, 'mcp(*)'] };
-    const policy = { toolPermission: 'strict', allowNonWorkspaceAccess: false, permissions };
+    const policy = { toolPermission: 'strict', allowNonWorkspaceAccess: false, permissions: localWork
+      ? {allow: tools.map(tool => 'mcp(' + server.name + '/' + tool + ')')} : permissions };
     this.pending = new Map();
     this.sequence = 0;
     this.text = '';
@@ -83,6 +85,15 @@ class DesktopSession {
         const approved = this.turnId && sessionId === this.turnId && this.allowedTools.has(toolCall?.name)
           && this.toolCalls.get(toolCall.toolCallId) === toolCall.name
           && options?.find(option => option.kind === 'allow_once' && typeof option.optionId === 'string');
+        if (!approved && this.localWork && this.turnId && sessionId === this.turnId && options?.some(o=>o.kind==='allow_once')) {
+          const operation = this.toolCalls.get(toolCall?.toolCallId);
+          if (operation && operation === toolCall?.name) {
+            void this.localWork.approve(operation, toolCall).then(allowed => this.send({id: message.id,result:{outcome:allowed
+              ? {outcome:'selected',optionId:options.find(o=>o.kind==='allow_once').optionId} : {outcome:'cancelled'}}}),
+            () => this.send({id:message.id,result:{outcome:{outcome:'cancelled'}}}));
+            return;
+          }
+        }
         this.send({ id: message.id, result: { outcome: approved
           ? { outcome: 'selected', optionId: approved.optionId } : { outcome: 'cancelled' } } });
       }
@@ -92,12 +103,13 @@ class DesktopSession {
     if (message.method === 'session/update' && this.turnId && message.params?.sessionId === this.turnId) {
       const update = message.params.update;
       if (update.sessionUpdate === 'tool_call') {
-        if (!this.allowedTools.has(update.name) || !update.toolCallId || this.toolCalls.has(update.toolCallId)) {
+        if ((!this.localWork && !this.allowedTools.has(update.name)) || !update.toolCallId || this.toolCalls.has(update.toolCallId)) {
           this.close(Error('Antigravity 请求了此轮未授权的工具')); return;
         }
         this.toolCalls.set(update.toolCallId, update.name);
       }
       if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
+        this.localWork?.onText(update.content.text);
         this.text += update.content.text;
         if (this.text.length > 64000) this.close(Error('Antigravity 回复过长'));
       }
@@ -129,6 +141,32 @@ class DesktopSession {
   }
 }
 
+async function resumeDesktop(session, workspace, server, id) {
+  const hello = await session.request('initialize', { protocolVersion: 1, clientCapabilities: {},
+    clientInfo: { name: 'project-loop', version: '1' } });
+  if (!hello.agentCapabilities?.sessionCapabilities?.resume) throw Error('当前 Antigravity 不支持原会话续聊');
+  const mcpServers = server ? [{ name: server.name, command: server.command, args: server.args,
+    env: Object.entries(server.env).map(([name, value]) => ({ name, value })) }] : [];
+  const resumed = await session.request('session/resume', { cwd: workspace, sessionId: id, mcpServers });
+  if (resumed.sessionId !== id) throw Error('Antigravity 没有恢复所选会话');
+  session.turnId = id;
+}
+
+export async function localDesktopTurn(workspace, id, server, prompt, localWork) {
+  const lock = claimSession(id);
+  let session;
+  try {
+    const runtime = new AntigravityRuntime(workspace, id);
+    await runtime.open(id);
+    session = new DesktopSession(runtime.workspace, server, localWork);
+    await resumeDesktop(session, runtime.workspace, server, id);
+    const result = await session.request('session/prompt', {sessionId:id,prompt:[{type:'text',text:prompt}]}, 600000);
+    if (result.stopReason !== 'end_turn') throw Error('Antigravity did not finish the local turn.');
+    session.turnId = null;
+    return session.text;
+  } finally { session?.close(); lock.close(); }
+}
+
 export class AntigravityRuntime {
   static async connect(workspace, pinnedId, grant) {
     const runtime = new AntigravityRuntime(workspace, pinnedId, grant);
@@ -156,14 +194,7 @@ export class AntigravityRuntime {
       await this.open(id);
       const server = this.server;
       const session = this.session = new DesktopSession(this.workspace, server);
-      const hello = await session.request('initialize', { protocolVersion: 1, clientCapabilities: {},
-        clientInfo: { name: 'project-loop', version: '1' } });
-      if (!hello.agentCapabilities?.sessionCapabilities?.resume) throw Error('当前 Antigravity 不支持原会话续聊');
-      const mcpServers = server ? [{ name: server.name, command: server.command, args: server.args,
-        env: Object.entries(server.env).map(([name, value]) => ({ name, value })) }] : [];
-      const resumed = await session.request('session/resume', { cwd: this.workspace, sessionId: id, mcpServers });
-      if (resumed.sessionId !== id) throw Error('Antigravity 没有恢复所选会话');
-      session.turnId = id;
+      await resumeDesktop(session, this.workspace, server, id);
       const instruction = room ? 'Answer the group message in plain text, directly in the language of the requester.' :
         'Return a JSON object with string fields summary, content, title and optional handoff {targetId,prompt}.';
       const scope = server ? 'You may use the project_loop MCP tools assigned to this turn when relevant. Use no other tools.' :
