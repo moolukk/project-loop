@@ -29,6 +29,11 @@ test('the paired IDE can speak without a run, report a blocker, request human he
   const {token} = await grant();
   assert.deepEqual(await owner.json(settings), {enabled:true,taskId:task.id});
   assert.ok(!JSON.stringify(state.read(s=>s)).includes(token));
+  for (const extraHeaders of [{Origin:hub.origin}, {'X-Forwarded-Host':'proxy.local'}]) {
+    const response = await hub.raw('/worker/report/context', {method:'POST', body:'{}',
+      headers:{'Content-Type':'application/json', Authorization:'Bearer '+token, ...extraHeaders}});
+    assert.equal(response.status,403);
+  }
   const watch = () => hub.worker(token, 'report/context', {});
   const publish = (data, status = 200) => hub.worker(token, 'report/publish', data, status);
   assert.equal((await watch()).agent.id, agentId);

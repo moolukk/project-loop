@@ -8,12 +8,13 @@ export function ReporterSettings({project, agent}) {
   const [open, setOpen] = useState(false);
   const [grant, setGrant] = useState(null);
   const [taskId, setTaskId] = useState('');
-  const [token, setToken] = useState('');
+  const [installation, setInstallation] = useState(null);
   const [copied, setCopied] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const path = '/api/projects/' + encodeURIComponent(project.id) + '/reporters/' + encodeURIComponent(agent.id);
   useEffect(() => {
+    setInstallation(null);
     if (!open) return;
     let active = true;
     setError('');
@@ -30,7 +31,7 @@ export function ReporterSettings({project, agent}) {
       const data = await api(path, enabled ? {enabled:true, taskId:taskId || null} : {enabled:false});
       setGrant({enabled:data.enabled, taskId:data.taskId});
       setTaskId(data.taskId || '');
-      setToken(data.token || '');
+      setInstallation(data.enabled ? {token:data.token, command:data.installerInvocation} : null);
       setCopied('');
     } catch (e) { setError(e.message); }
     finally { setPending(false); }
@@ -43,7 +44,6 @@ export function ReporterSettings({project, agent}) {
   const differentScope = grant?.enabled && (grant.taskId || '') !== taskId;
   const grantAction = !grant?.enabled ? t('Enable reporting','允许主动汇报') : differentScope
     ? t('Save scope and replace key','保存范围并替换密钥') : t('Replace reporting key','替换汇报密钥');
-  const command = 'node scripts/install-reporter.mjs --profile ' + encodeURIComponent(agent.id) + ' --origin ' + location.origin;
   return <details className="subsection report-settings" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>{t('IDE progress reports','IDE 主动汇报')}</summary>
     {open && <>
@@ -59,13 +59,13 @@ export function ReporterSettings({project, agent}) {
           <button className="button" disabled={pending || choices.some(work => work.id === taskId && work.accepted)} onClick={() => save(true)}>{grantAction}</button>
           {grant.enabled && <button className="button" disabled={pending} onClick={() => save(false)}>{t('Revoke access','撤销汇报权限')}</button>}
         </div>
-        {token && <div className="report-install">
-          <p>{t('Run this in the Project Loop checkout. Paste the key when prompted.','在 Project Loop 仓库目录运行这条命令，按提示粘贴下方密钥。')}</p>
-          <div className="report-command"><code>{command}</code><button className="button" onClick={() => copy(command,'command')}>
+        {installation && <div className="report-install">
+          <p>{t('In your IDE terminal, run this from the original project root. Use PowerShell on Windows. Paste the key when prompted.', '在原 IDE 项目根目录的终端运行这条命令，按提示粘贴密钥。Windows 请用 PowerShell。')}</p>
+          <div className="report-command"><code>{installation.command}</code><button className="button" onClick={() => copy(installation.command,'command')}>
             {copied === 'command' ? t('Copied','已复制') : t('Copy command','复制命令')}</button></div>
-          <label>{t('Reporting key','汇报密钥')}<input readOnly type="password" value={token} autoComplete="off"/></label>
-          <button className="button" onClick={() => copy(token,'key')}>{copied === 'key' ? t('Copied','已复制') : t('Copy key','复制密钥')}</button>
-          <p className="muted">{t('Continue in your original IDE project using the instructions printed by the installer.','再回到原来的 IDE 项目，按终端输出的步骤接入这条会话。')}</p>
+          <label>{t('Reporting key','汇报密钥')}<input readOnly type="password" value={installation.token} autoComplete="off"/></label>
+          <button className="button" onClick={() => copy(installation.token,'key')}>{copied === 'key' ? t('Copied','已复制') : t('Copy key','复制密钥')}</button>
+          <p className="muted">{t('Reload the project’s MCP tools in your IDE, then continue the original chat.','在 IDE 中重新加载项目的 MCP 工具，然后继续原来的会话。')}</p>
         </div>}
       </> : !error && <p role="status">{t('Loading permissions…','正在读取权限…')}</p>}
     </>}

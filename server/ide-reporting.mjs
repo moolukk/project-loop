@@ -1,7 +1,17 @@
+import { fileURLToPath } from 'node:url';
 import { field, hash, id, memberOf, now, projectAccess, requireThat, secret, taskOf } from './store.mjs';
 import { reportKinds, sharedWork } from './shared-reports.mjs';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+const installerPath = fileURLToPath(new URL('../scripts/install-reporter.mjs', import.meta.url));
+
+function shellArgument(value) {
+  const escaped = process.platform === 'win32'
+    ? value.replace(/['\u2018\u2019\u201a\u201b]/gu, match => match + match)
+    : value.replaceAll("'", "'\\''");
+  return "'" + escaped + "'";
+}
 
 function checkFields(body, keys) {
   requireThat(Object.keys(body).every(key => keys.includes(key)), 400, 'Unexpected reporting field.');
@@ -16,7 +26,7 @@ function agentBinding(state, project, agentId, ownerId) {
   return agent;
 }
 
-export function reporterSettings({req, store, projectId, agentId, ownerId, body}) {
+export function reporterSettings({req, store, projectId, origin, agentId, ownerId, body}) {
   const mutate = req.method === 'POST';
   requireThat(mutate || req.method === 'GET', 405, 'Unsupported reporting operation.');
   return store[mutate ? 'write' : 'read'](state => {
@@ -41,7 +51,8 @@ export function reporterSettings({req, store, projectId, agentId, ownerId, body}
     const token = secret();
     (state.ideReporters ??= {})[agent.id] = {agentId:agent.id, projectId, ownerId, taskId,
       sessionId:agent.threadId, keyHash:hash(token)};
-    return {enabled:true, taskId, token, provider:agent.provider || 'codex', sessionId:agent.threadId};
+    const installerInvocation = `node ${shellArgument(installerPath)} --workspace . --profile ${shellArgument(agent.id)} --origin ${shellArgument(origin)}`;
+    return {enabled:true, taskId, token, provider:agent.provider || 'codex', sessionId:agent.threadId, installerInvocation};
   });
 }
 

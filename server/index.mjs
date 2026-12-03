@@ -110,7 +110,7 @@ export function createHub(config, store = openStore(config.storePath)) {
         if (resource === 'projects' && action === 'reporters' && route.length === 6) {
           requireThat(directLocal && (!req.headers.origin || req.headers.origin === config.base.origin)
             && (!req.headers['sec-fetch-site'] || ['same-origin','none'].includes(req.headers['sec-fetch-site'])), 403, 'Manage reporting on your local workbench.');
-          return send(200, reporterSettings({req, store, projectId, agentId:route[5], ownerId:person.id, body}));
+          return send(200, reporterSettings({req, store, projectId, origin:config.base.origin, agentId:route[5], ownerId:person.id, body}));
         }
         if (resource === 'projects' && action === 'tools') {
           requireThat(localRequest && !Object.keys(req.headers).some(key => key.startsWith('x-forwarded-')) &&

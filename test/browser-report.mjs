@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import testnet from 'hyperdht/testnet.js';
 import { harness } from './harness.mjs';
@@ -33,7 +34,7 @@ try {
   const bridge = await alice.json(base + '/bridges', {provider:'codex',name:agentName});
   const threadId = 'scoring-ide-fixture';
   await studio.worker(bridge.token,'heartbeat',{provider:'codex',candidates:[{id:threadId,title:agentName}]});
-  await alice.json(base + '/agents', {bridgeId:bridge.id,threadId,name:agentName});
+  const agent = await alice.json(base + '/agents', {bridgeId:bridge.id,threadId,name:agentName});
 
   browser = await chromium.launch({channel:process.env.LOOP_BROWSER_CHANNEL || 'chrome'});
   const [home, peer] = await Promise.all([workbench(studio,alice),workbench(team,bob)]);
@@ -57,6 +58,14 @@ try {
   const keyField = settings.getByLabel('Reporting key',{exact:true});
   assert.equal(await keyField.getAttribute('type'),'password');
   const oldKey = await keyField.inputValue();
+  const installerPath = fileURLToPath(new URL('../scripts/install-reporter.mjs', import.meta.url));
+  const command = await settings.locator('.report-command code').textContent();
+  const quotedPath = "'" + (process.platform === 'win32'
+    ? installerPath.replace(/['\u2018\u2019\u201a\u201b]/gu, quote => quote + quote)
+    : installerPath.replaceAll("'", "'\\''")) + "'";
+  assert.equal(command, `node ${quotedPath} --workspace . --profile '${agent.id}' --origin '${studio.origin}'`);
+  assert.ok(!command.includes(oldKey));
+  await settings.getByText(/Reload the project’s MCP tools/).waitFor();
   await button(settings,'Replace reporting key').click();
   await home.waitForFunction(previous => {
     const input = document.querySelector('.report-install input');
@@ -66,6 +75,8 @@ try {
   await studio.worker(oldKey,'report/context',{},401);
   const context = await studio.worker(key,'report/context');
   assert.deepEqual(context.tasks.map(task => task.title),[title]);
+  assert.ok(!JSON.stringify(context).includes('install-reporter.mjs'));
+  assert.ok(!JSON.stringify(await bob.json(base)).includes('install-reporter.mjs'));
   const teammate = context.teammates.find(person => person.name === 'Chris');
   assert.ok(teammate);
   await home.keyboard.press('Escape');
