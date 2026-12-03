@@ -13,6 +13,7 @@
 .wordmark { font: 400 37px/.9 "Instrument Serif", Georgia, serif; letter-spacing: -.05em; white-space: nowrap; }
 .wordmark em { font-weight: inherit; }
 .brand { color: var(--olive); }
+.brand-icon { display: block; flex: none; border-radius: 20%; }
 .wordmark em { color: var(--vermilion); }
 .loop-imprint { display: block; width: 100%; height: auto; }
 .login { padding: clamp(20px, 5vw, 75px); display: grid; min-height: 100dvh; align-content: center; }

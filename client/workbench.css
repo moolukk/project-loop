@@ -33,7 +33,7 @@
 .workspace-switch { padding: 5px 0; gap: 18px; justify-self: start; }
 .workspace-switch .wordmark { font-size: 36px; color: var(--ink); }
 .workspace-switch .wordmark em { color: var(--human-ink); }
-.switch-caption { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--quiet); }
+.switch-chevron { flex: none; color: var(--quiet); }
 .work-nav { align-self: stretch; gap: clamp(18px,2.5vw,40px); }
 .work-nav button { position: relative; padding: 0; min-height: 40px; font-weight: 500; font-size: 14px; color: var(--quiet); }
 .work-nav button[aria-current], .work-nav button:hover, .bar-end button:hover { color: var(--ink); }
@@ -140,8 +140,13 @@
   .workspace .task-view h1, .workspace .work > .overview h1 { font-size:23px; }
 }
 @media(max-width:550px) {
-  .workspace-switch .switch-caption { font-size:0; gap:0; }
+  .workspace-switch { gap:6px; }
+  .workspace-switch .brand { gap:6px; }
+  .workspace-switch .brand-icon { width:26px; height:26px; }
   .bar-end .roster-trigger > span { display:none; }
+}
+@media(max-width:360px) {
+  .workspace-switch .wordmark { font-size:26px; }
 }
 
 .source-message { margin: 0 0 1rem; padding-inline-start: .75rem; border-inline-start: 2px solid var(--agent-ink); }

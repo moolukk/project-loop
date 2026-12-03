@@ -16,6 +16,7 @@ import { MentionsPanel, personalMentions, SharedTaskUpdates, workbenchTasks } fr
 import { ReporterSettings } from './ReporterSettings.jsx';
 import { DeskPreview } from './DeskPreview.jsx';
 import { Imprint, Wordmark } from './Imprint.jsx';
+import projectLoopIcon from './project-loop.png';
 import '@fontsource/instrument-serif/latin-400.css';
 import '@fontsource/instrument-serif/latin-400-italic.css';
 import './styles.css';
@@ -36,7 +37,7 @@ const eventLabels = {
 };
 
 function Logo() {
-  return <div className="brand"><Wordmark/></div>;
+  return <span className="brand"><img className="brand-icon" src={projectLoopIcon} alt="" width="32" height="32"/><Wordmark/></span>;
 }
 
 function Avatar({ participant, small = false }) {
@@ -303,7 +304,7 @@ function Workbar({ project, me, view, setView, open, mentions, unread }) {
   const pending = project?.requests.filter(request => request.targetId === me.id && !request.acknowledgedAt).length;
   return <header className="workbar"><div className="bar-inner">
     <button className="workspace-switch" aria-label={t('Switch or create a project', '切换或创建项目')} aria-haspopup="dialog" title={t('Switch or create a project', '切换或创建项目')} onClick={() => open({ type: 'projects' })}>
-      <Wordmark/><span className="switch-caption">{t('Switch project', '切换项目')} <ChevronDown size={13}/></span></button>
+      <Logo/><ChevronDown className="switch-chevron" size={13} aria-hidden="true"/></button>
     {project && <nav className="work-nav" aria-label={t('Project navigation', '项目导航')}>
       <button aria-current={view === 'overview' || view === 'task' ? 'page' : undefined} onClick={() => setView('overview')}>{t('Workbench', '项目概览')}</button>
       <button aria-current={view === 'room' ? 'page' : undefined} onClick={() => setView('room')}>{t('Project room', '群会话')}</button>
