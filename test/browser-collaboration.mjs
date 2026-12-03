@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import testnet from 'hyperdht/testnet.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { harness } from './harness.mjs';
 import { selectOption } from './select-field.mjs';
 
-const network = await testnet(3);
+const windows = process.env.LOOP_WINDOWS_BUNDLE ? await import('./windows-bundle.mjs') : null;
+const network = windows ? await windows.teamDiscovery() : await testnet(3);
 const options = {peerOptions:{tickMs:65,bootstrap:network.bootstrap}};
-const launch = process.env.LOOP_WINDOWS_BUNDLE ? (await import('./windows-bundle.mjs')).packagedWorkbench : harness;
+const launch = windows?.packagedWorkbench || harness;
 const a = await launch(options);
 const b = await launch(options);
 const errors = [];
@@ -29,6 +31,12 @@ try {
   const base = '/api/projects/'+id;
   const code = await alice.json(base+'/devices',{});
   await bob.json('/api/peer-join',code);
+  const deadline = Date.now() + 60000;
+  while (!(await alice.json(base)).members.some(member => member.peer && member.name === 'Kai')) {
+    if (Date.now() >= deadline) throw new Error('Peer did not appear in the project roster after joining.');
+    await Promise.all([alice.json(base+'/connection-check',{}),bob.json(base+'/connection-check',{})]);
+    await delay(700);
+  }
   const task = 'Caption demo', question='How should Saturday captions work?', blocker='Venue Wi-Fi drops the stream.';
   const {id:taskId} = await alice.json(base+'/tasks',{title:task,brief:'Private fixture'});
   browser = await chromium.launch({channel:process.env.LOOP_BROWSER_CHANNEL || 'chrome'});

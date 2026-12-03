@@ -1,6 +1,7 @@
 // Loaded only by the isolated CI rehearsal. Never print room keys, peer IDs or messages.
-const realDHT = require('hyperdht')
-require.cache[require.resolve('hyperdht')].exports = class ObservedDHT extends realDHT {
+const runtime = require('node:module').createRequire(require('node:path').resolve('package.json'))
+const realDHT = runtime('hyperdht')
+require.cache[runtime.resolve('hyperdht')].exports = class ObservedDHT extends realDHT {
   constructor (opts) {
     super(opts)
     setInterval(() => {
@@ -14,8 +15,8 @@ require.cache[require.resolve('hyperdht')].exports = class ObservedDHT extends r
     }, 10000).unref()
   }
 }
-const realSwarm = require('hyperswarm')
-require.cache[require.resolve('hyperswarm')].exports = class ObservedSwarm extends realSwarm {
+const realSwarm = runtime('hyperswarm')
+require.cache[runtime.resolve('hyperswarm')].exports = class ObservedSwarm extends realSwarm {
   constructor (opts) {
     super(opts)
     setInterval(() => console.error('loop-net swarm', JSON.stringify({

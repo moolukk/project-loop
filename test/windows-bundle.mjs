@@ -3,10 +3,20 @@ import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { httpHarness } from './harness.mjs';
+import { isPrivateAddress, startDiscovery } from '../scripts/discovery.mjs';
+
+export async function teamDiscovery() {
+  const nic = Object.values(networkInterfaces()).flat().find(n => !n.internal && isPrivateAddress(n.address));
+  assert.ok(nic, 'A private IPv4 interface is required for the Windows networking test.');
+  const port = 32741;
+  const service = await startDiscovery(nic.address, port);
+  return {bootstrap:[{host:nic.address,port}], destroy:service.close};
+}
 
 export async function packagedWorkbench({peerOptions}) {
   const socket = createServer().listen(0, '127.0.0.1');
@@ -20,6 +30,7 @@ export async function packagedWorkbench({peerOptions}) {
     Path:join(env.SystemRoot, 'System32'), LOCALAPPDATA:data,
     PROJECT_LOOP_DESKTOP_PORT:String(port), PROJECT_LOOP_DESKTOP_NO_OPEN:'1',
     LOOP_PEER_BOOTSTRAP:peerOptions.bootstrap.map(({host,port}) => host + ':' + port).join(','),
+    NODE_OPTIONS:'--require="' + fileURLToPath(new URL('./routed-diagnostics.cjs',import.meta.url)).replaceAll('\\','/') + '"',
   });
   const origin = 'http://127.0.0.1:' + port;
   function launch() {
