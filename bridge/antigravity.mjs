@@ -61,6 +61,7 @@ export class DesktopSession {
     const tools = server?.tools ?? [];
     this.allowedTools = new Set(tools.map(tool => 'mcp_' + server.name + '_' + tool));
     this.toolCalls = new Map();
+    this.localCalls = new Map();
     const permissions = tools.length ? { deny: deniedActions, allow: tools.map(tool => 'mcp(' + server.name + '/' + tool + ')') }
       : { deny: [...deniedActions, 'mcp(*)'] };
     const policy = { toolPermission: 'strict', allowNonWorkspaceAccess: false, permissions: localWork
@@ -69,7 +70,7 @@ export class DesktopSession {
     this.sequence = 0;
     this.text = '';
     this.child = spawn('agy', ['--settings', JSON.stringify(policy), 'acp', '--app-data-dir', 'antigravity',
-      '--include-default-customizations=false', '--disable-telemetry', '--sandbox'], { cwd: workspace, env, stdio: ['pipe','pipe','ignore'] });
+      '--include-default-customizations=' + Boolean(localWork?.projectCustomizations), '--disable-telemetry', '--sandbox'], { cwd: workspace, env, stdio: ['pipe','pipe','ignore'] });
     this.child.on('error', error => this.close(error));
     this.child.on('exit', () => this.close(Error('Antigravity 连接已关闭')));
     this.child.stdin.on('error', error => this.close(error));
@@ -87,8 +88,9 @@ export class DesktopSession {
           && options?.find(option => option.kind === 'allow_once' && typeof option.optionId === 'string');
         if (!approved && this.localWork && this.turnId && sessionId === this.turnId && options?.some(o=>o.kind==='allow_once')) {
           const operation = this.toolCalls.get(toolCall?.toolCallId);
-          if (operation && operation === toolCall?.name) {
-            void this.localWork.approve(operation, toolCall).then(allowed => this.send({id: message.id,result:{outcome:allowed
+          if (operation && (!toolCall.name || operation === toolCall.name)) {
+            const details = {...this.localCalls.get(toolCall.toolCallId), ...toolCall};
+            void this.localWork.approve(operation, details).then(allowed => this.send({id: message.id,result:{outcome:allowed
               ? {outcome:'selected',optionId:options.find(o=>o.kind==='allow_once').optionId} : {outcome:'cancelled'}}}),
             () => this.send({id:message.id,result:{outcome:{outcome:'cancelled'}}}));
             return;
@@ -107,7 +109,12 @@ export class DesktopSession {
           this.close(Error('Antigravity 请求了此轮未授权的工具')); return;
         }
         this.toolCalls.set(update.toolCallId, update.name);
+        if (this.localWork) {
+          this.localCalls.set(update.toolCallId,update);
+          this.localWork.onTool?.(update.name);
+        }
       }
+      if (update.sessionUpdate === 'tool_call_update') this.localWork?.onToolUpdate?.(update);
       if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
         this.localWork?.onText(update.content.text);
         this.text += update.content.text;

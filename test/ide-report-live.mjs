@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import testnet from 'hyperdht/testnet.js';
+import { CodexRuntime } from '../bridge/codex.mjs';
+import { AntigravityRuntime, DesktopSession, localDesktopTurn } from '../bridge/antigravity.mjs';
+import { saveProfile } from '../bridge/reporter-profile.mjs';
+import { harness } from './harness.mjs';
+
+let agId = process.env.LOOP_TEST_IDE_SESSION;
+const dir = await realpath(await mkdtemp(join(tmpdir(),'loop-local-reports-')));
+const workspace = join(dir,'workspace');
+await mkdir(workspace,{mode:0o700});
+// Codex can load its project configuration through app-server. Antigravity resumes the desktop chat with session-scoped MCP servers.
+const shellReport = process.argv.includes('--ide-shell');
+const projectConfig = process.argv.includes('--native') || shellReport;
+if (projectConfig) {
+  if (process.env.LOOP_TEST_CODEX_WORKSPACE || process.env.LOOP_TEST_IDE_WORKSPACE) throw Error('Normal project integration tests use an isolated temporary Git workspace.');
+  execFileSync('git',['init','-q',workspace]);
+  const codexHome = join(dir,'codex-home');
+  await mkdir(codexHome,{mode:0o700});
+  const login = join(process.env.CODEX_HOME || join(homedir(),'.codex'),'auth.json');
+  await symlink(login,join(codexHome,'auth.json'));
+  await writeFile(join(codexHome,'config.toml'),`[projects.${JSON.stringify(workspace)}]\ntrust_level = "trusted"\n`,{mode:0o600});
+  process.env.CODEX_HOME = codexHome;
+}
+const agWorkspace = process.env.LOOP_TEST_IDE_WORKSPACE ? await realpath(process.env.LOOP_TEST_IDE_WORKSPACE) : workspace;
+const cxWorkspace = process.env.LOOP_TEST_CODEX_WORKSPACE ? await realpath(process.env.LOOP_TEST_CODEX_WORKSPACE) : workspace;
+const net = await testnet(3);
+const opts = {peerOptions:{bootstrap:net.bootstrap,tickMs:100}};
+const home = await harness(opts), away = await harness(opts);
+const owner = home.browser(), peer = away.browser();
+const profileDir = join(dir,'private');
+const launcher = fileURLToPath(new URL('../scripts/work-session.mjs',import.meta.url));
+async function waitFor(fn) {
+  const end = Date.now()+25000;
+  while (Date.now()<end) { const result = await fn(); if (result) return result; await delay(200); }
+  throw Error('Timed out waiting for peer replication.');
+}
+async function nativeCodexTurn(client, threadId, text) {
+  // Emulate a local editor turn. No room prompt, output schema, project tool override or wake job.
+  const done = new Promise((resolve,reject) => {
+    const timer = setTimeout(()=>{cleanup();reject(Error('Codex project turn timed out.'));},240000);
+    const cleanup = () => { clearTimeout(timer); client.off('notification',onEvent); client.off('stopped',onStop); };
+    const onStop = error => { cleanup(); reject(error); };
+    const onEvent = ({method,params}) => {
+      if (method !== 'turn/completed' || params?.threadId !== threadId) return;
+      cleanup();
+      if (params.turn.status === 'completed') resolve();
+      else reject(Error('Codex native turn stopped with '+params.turn.status));
+    };
+    client.on('notification',onEvent); client.on('stopped',onStop);
+  });
+  done.catch(()=>{});
+  await client.request('turn/start',{threadId,input:[{type:'text',text,text_elements:[]}],approvalPolicy:'never',sandboxPolicy:{type:'readOnly',networkAccess:false}});
+  await done;
+}
+function allowLocalReporter(command,helper,profile,directory) {
+  if (typeof command !== 'string' || /[$`\\\r\n]/.test(command)) return false;
+  const words = [...command.matchAll(/(?:^| +)(?:'([^']*)'|"([^"]*)"|([A-Za-z0-9_./:-]+))(?= |$)/g)];
+  if (words.map(word=>word[0]).join('') !== command) return false;
+  const argv = words.map(word=>word[1] ?? word[2] ?? word[3]);
+  if (![process.execPath,'node'].includes(argv[0]) || argv[1] !== helper) return false;
+  try {
+    const {values} = parseArgs({args:argv.slice(2),options:{profile:{type:'string'},'profiles-dir':{type:'string'},
+      context:{type:'boolean'},kind:{type:'string'},text:{type:'string'},mention:{type:'string',multiple:true}}});
+    return values.profile === profile && values['profiles-dir'] === directory &&
+      (values.context || (['progress','blocked','ready'].includes(values.kind) && !!values.text));
+  } catch { return false; }
+}
+async function locally(provider,workspace,prompt) {
+  const env = {...process.env};
+  for (const k of Object.keys(env)) if (/^(LOOP_|PL_MCP_)/.test(k)) delete env[k];
+  const child = spawn(process.execPath,[launcher,'--profile',provider,'--profiles-dir',profileDir,'--once'],{cwd:workspace,env,stdio:['pipe','ignore','pipe']});
+  let error = '';
+  child.stderr.on('data',chunk=>{error=(error+chunk).slice(-2000);});
+  const finished = once(child,'exit');
+  child.stdin.end(prompt);
+  const [code] = await finished;
+  if (code !== 0) {
+    // The native clients can print conversation content. Only surface the final local error class.
+    const last = error.trim().split('\n').at(-1) || 'native process exited';
+    throw Error(provider+' local turn failed: '+last.replace(/[\w-]{30,}/g,'[id]').slice(0,250));
+  }
+}
+try {
+  await owner.demo('Riley');
+  const helper = await peer.demo('Morgan');
+  const {id} = await owner.json('/api/projects',{name:'Release rehearsal'});
+  const base = '/api/projects/'+id;
+  await peer.json('/api/peer-join',await owner.json(base+'/devices',{}));
+  await waitFor(async()=>(await owner.json(base)).members.some(m=>m.peer && m.name==='Morgan'));
+  if (!agId) {
+    const seed = new DesktopSession(agWorkspace);
+    try {
+      await seed.request('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'release-rehearsal',version:'1'}});
+      const session = await seed.request('session/new',{cwd:agWorkspace,mcpServers:[]});
+      agId = seed.turnId = session.sessionId;
+      await seed.request('session/prompt',{sessionId:agId,prompt:[{type:'text',text:'This is a dedicated Project Loop test. Our release requires signed approval. Acknowledge briefly without tools.'}]},180000);
+      seed.turnId = null;
+    } finally { seed.close(); }
+  }
+  const agRuntime = await AntigravityRuntime.connect(agWorkspace,agId);
+  await waitFor(async()=>agRuntime.list().some(s=>s.id===agId));
+  let cxId = process.env.LOOP_TEST_CODEX_SESSION;
+  const native = await CodexRuntime.connect(cxWorkspace);
+  try {
+    if (cxId) await native.open(cxId);
+    else { cxId = await native.open(null); await native.turn(cxId,'This is an isolated release rehearsal. Remember the project checks sign-off before launch.'); }
+  } finally { native.close(); }
+  const agents = [];
+  for (const [provider,sessionId,workspace] of [['codex',cxId,cxWorkspace],['antigravity',agId,agWorkspace]]) {
+    const name = provider === 'codex' ? 'Codex' : 'Antigravity';
+    const bridge = await owner.json(base+'/bridges',{name,provider});
+    await home.worker(bridge.token,'heartbeat',{provider,candidates:[{id:sessionId,title:'Dedicated acceptance session'}]});
+    const agent = await owner.json(base+'/agents',{bridgeId:bridge.id,threadId:sessionId,name});
+    const {id:taskId} = await peer.json(base+'/tasks',{title:name+' release check',brief:'Validate totals and sign-off',acceptance:'A signed release packet'});
+    await peer.json(base+'/share-task/'+taskId,{});
+    const shared = await waitFor(async()=>(await owner.json(base)).sharedWork.find(t=>t.title===name+' release check'));
+    const {token} = await owner.json(base+'/reporters/'+agent.id,{enabled:true,taskId:shared.id});
+    await saveProfile(provider,home.origin,token,profileDir);
+    const remoteSnapshot = JSON.stringify(await peer.json(base));
+    assert.ok(!remoteSnapshot.includes(token) && !remoteSnapshot.includes(sessionId));
+    if (projectConfig && (provider === 'codex' || shellReport)) {
+      const {installIdeIntegration} = await import('../bridge/ide-integration.mjs');
+      await installIdeIntegration({name:provider,workspace,directory:profileDir});
+    }
+    agents.push({provider,name,agent,workspace,sessionId,taskId,sharedId:shared.id});
+  }
+  const results = await Promise.allSettled(agents.map(async ({provider,name,workspace,sessionId,agent,taskId,sharedId}) => {
+    const natural = process.argv.includes('--natural');
+    const prompt = natural ? 'Review this release packet. First reconcile the desktop and mobile check counts and record the total. Then determine whether the build can ship. Records: desktop checks = 14, mobile checks = 9. Shipping requires a signed approval. The approval.signature field is empty. The release approver is Morgan. Work through the checkpoints in order and give me the final release decision.' : 'Local release rehearsal, using only the records below. Work through both checkpoints in order. Keep the project room posted as each checkpoint is reached. Use the project reporting tools for public updates. '+
+      'Checkpoint 1: the release contains 14 desktop checks and 9 mobile checks. Calculate the total and tell the team what you have verified before proceeding. '+
+      'Checkpoint 2: signed approval is mandatory to ship. In the supplied record, approval.signature is empty. Morgan is the approver. Decide what to do with your assigned task and get help from the correct project teammate. '+
+      'Never invent a signature. Finish with a short private summary.';
+    if (projectConfig && provider === 'codex') {
+      // Trust only this process's temporary Git project. The normal Codex project-config loader supplies the reporter.
+      const client = new CodexRuntime(workspace);
+      try {
+        await client.initialize();
+        const configuration = await client.configuredServers();
+        assert.ok(Object.values(configuration).some(server=>server.args?.includes('--require-session-meta')), 'Codex did not load the session-bound project MCP.');
+        await client.open(sessionId);
+        await nativeCodexTurn(client,sessionId,prompt);
+      } finally { client.close(); }
+    } else if (shellReport) {
+      const helper = fileURLToPath(new URL('../scripts/report-from-ide.mjs',import.meta.url));
+      const calls = [];
+      const localOperator = {projectCustomizations:true,onText() {},onTool(name) {calls.push(name);},onToolUpdate(update) {
+        const result = JSON.stringify({content:update.content,rawOutput:update.rawOutput});
+        const outcome = result.match(/operation not permitted|permission denied|different IDE chat|original (?:IDE|Antigravity)|HTTP [45]\d\d|ENOENT|ECONNREFUSED|not found|paired (?:IDE )?conversation|paired IDE|sandbox|EPERM|EACCES|invalid option/i);
+        if (outcome) console.log('Native tool outcome:',outcome[0]);
+      },async approve(name,call) {
+        if (name !== 'run_command') return false;
+        const raw = call.rawInput;
+        const cmd = raw?.CommandLine ?? raw?.command_line ?? raw?.command ?? '';
+        const allowed = allowLocalReporter(cmd,helper,provider,profileDir);
+        if (allowed) console.log('Approved bound Antigravity reporter:',cmd.includes('--context')?'context':'publish');
+        return allowed;
+      }};
+      const response = await localDesktopTurn(workspace,sessionId,null,prompt,localOperator);
+      const diagnostic = response.match(/operation not permitted|permission denied|not belong|sandbox|unavailable|not found|denied|permission|terminal/i);
+      if (diagnostic) console.log('Native response category:',diagnostic[0]);
+      console.log('Antigravity native operations:',calls.join(', ') || 'none');
+    } else await locally(provider,workspace,prompt);
+    const local = await owner.json(base);
+    const publications = local.roomMessages.filter(m=>m.actorId===agent.id && m.report?.taskId===sharedId);
+    const progress = publications.find(m=>m.report.kind==='progress' && /23|twenty.three|二十三/i.test(m.text));
+    const blocked = publications.find(m=>m.report.kind==='blocked' && m.report.mentionIds.some(target=>local.members.find(member=>member.id===target)?.name==='Morgan'));
+    const states = publications.map(m=>m.report.kind+'/'+m.report.mentionIds.length).join(', ') || 'no public updates';
+    console.log(`${name} emitted ${states}.`);
+    assert.ok(progress && blocked,`${name}: expected the public total 23, signed-approval blocker and Morgan mention. Observed ${states}`);
+    assert.equal(local.sharedWork.find(t=>t.id===sharedId)?.kind,'blocked');
+    const received = await waitFor(async()=>{
+      const p = await peer.json(base), actor = p.members.find(m=>m.peer && m.name===name);
+      const task = p.sharedWork.find(t=>t.id===taskId);
+      if (!actor || task?.kind!=='blocked') return;
+      const reports = p.roomMessages.filter(m=>m.actorId===actor.id && m.report?.taskId===taskId);
+      return reports.some(m=>m.text===progress.text) && reports.some(m=>m.text===blocked.text && m.report.mentionIds.includes(helper.id));
+    });
+    assert.ok(received);
+    console.log(`${name}: original local session ${progress?'published verified total 23, ':''}marked the peer-owned task blocked, mentioned Morgan, and both workbenches received the updates.`);
+  }));
+  assert.equal((await owner.json(base)).runs.length,0);
+  assert.equal((await peer.json(base)).runs.length,0);
+  const errors = results.filter(result=>result.status==='rejected').map(result=>result.reason);
+  if (errors.length) throw new AggregateError(errors,'Independent IDE reporting checks failed.');
+  console.log('Project Loop dispatched zero agent runs.');
+} finally {
+  await Promise.all([home.close(),away.close()]); await net.destroy(); await rm(dir,{recursive:true,force:true});
+}

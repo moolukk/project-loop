@@ -4,3 +4,10 @@ export function assertReporterSession(profile, metadata) {
     throw Error('Open the IDE conversation paired with this reporting profile.');
   }
 }
+
+export function assertNativeShellSession(profile, environment) {
+  const key = {codex:'CODEX_THREAD_ID', antigravity:'ANTIGRAVITY_CONVERSATION_ID'}[profile.provider];
+  if (!key || !environment[key] || environment[key] !== profile.sessionId) {
+    throw Error('This native terminal does not belong to the paired IDE conversation.');
+  }
+}

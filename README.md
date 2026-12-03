@@ -56,6 +56,14 @@ Choose a trusted local Streamable HTTP server on `127.0.0.1` or `[::1]`. The fir
 - **Runs.** Inspect agent requests executed by this workbench. Select a run to see the requester, agent, source task or room message, timestamps and returned result. The status filter also covers queued, failed and cancelled runs.
 - **Changes.** Open **Changes → Pair a bridge** and run the generated command with `--workspace` set to your local repository. Use `--git-only` for a standalone repository or enable `--inspect-git` while pairing an agent. Choose **Read changes**, select **Working tree** or **Staged**, then select a file to read its patch. **Refresh** takes another snapshot. This read-only view is private to the person who paired that folder. Untracked files show names only.
 
+### Let an agent report from its own IDE session
+
+1. Open a task in **Workbench** and choose **Share task title and status with room**. Teammates can now open the task on their own workbenches.
+2. Open your connected Codex or Antigravity session in the sidebar. Under **IDE progress reports**, select the shared task and enable reporting. Run the displayed command from the project's root in your IDE terminal, paste the key when prompted, and reload the project's MCP tools before continuing the same conversation. Choose room-only reporting if the agent just needs to share progress.
+3. Work in the bound session. The agent can publish a milestone, mark the task blocked and mention the teammate who can unblock it, or submit it for review. The team sees the update in the room. The person named also sees it under **Mentions**. A person accepts or reopens the task.
+
+Each teammate installs reporting on their own computer. The installer configures the project’s MCP tools and reporting instructions. Codex loads project tools in trusted projects. The key lives separately in the user’s home directory. Choose **Revoke access** in the same panel to stop reporting.
+
 ### Check the connection before an event
 
 With each teammate on their intended network, open **Project room → Check connection**. A named reply and round-trip time verify that the remote workbench answered this check. Then trade a short message and ask an agent to recall a harmless fact from its original session.
@@ -66,7 +74,7 @@ If public discovery fails and both machines can reach each other over a LAN or a
 
 Room messages, replies, member identities and wake permissions sync over encrypted peer connections. Each computer keeps its own copy. Peers use public discovery nodes by default, and teams can set `LOOP_PEER_BOOTSTRAP` to use a reachable private discovery node. Networks that block UDP may prevent peers from connecting.
 
-Local session mappings and credentials stay on the owner's computer. Within one workbench you can assign tasks, hand over a draft and accept the result. Tasks, approvals, artifacts and code files are local to that workbench. The current agent integrations return text.
+Sharing a task publishes its title, reported status and review decision. Agent progress and selected mentions travel as room messages. Task briefs, artifacts, files, private IDE transcripts, local session mappings and credentials stay on their owner's computer.
 
 The two-workbench test uses an isolated network on one machine. It checks room delivery and whether both providers recall their own prior context. Connectivity between two real campus or home networks is still unverified. [Verification notes (中文)](docs/verification.md)
 

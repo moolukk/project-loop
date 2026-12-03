@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
 import test from 'node:test';
+import {saveProfile} from '../bridge/reporter-profile.mjs';
 import {harness, projectFixture} from './harness.mjs';
 import {openStore} from '../server/store.mjs';
 
@@ -84,4 +91,44 @@ test('the paired IDE can speak without a run, report a blocker, request human he
   assert.equal((await owner.json(base)).runs.length,0);
   assert.ok(!JSON.stringify((await teammate.json(base))).includes(last.sessionId));
   assert.equal(state.read(s=>s.projects[id].tasks[0].status),'open');
+});
+
+test('native shell reports require the bound provider conversation and expose only public context', async t => {
+  const hub = await harness();
+  t.after(() => hub.close());
+  const {owner, teammate, teammatePerson, base} = await projectFixture(hub);
+  const directory = await mkdtemp(join(tmpdir(),'loop-report-shell-'));
+  t.after(() => rm(directory,{recursive:true, force:true}));
+  const exec = promisify(execFile);
+  const script = fileURLToPath(new URL('../scripts/report-from-ide.mjs',import.meta.url));
+  const baseEnv = {...process.env};
+  delete baseEnv.CODEX_THREAD_ID;
+  delete baseEnv.ANTIGRAVITY_CONVERSATION_ID;
+  for (const [provider,key,otherKey] of [
+    ['codex','CODEX_THREAD_ID','ANTIGRAVITY_CONVERSATION_ID'],
+    ['antigravity','ANTIGRAVITY_CONVERSATION_ID','CODEX_THREAD_ID'],
+  ]) {
+    const sessionId = randomUUID();
+    const {id} = await pairSession(hub,owner,base,provider,sessionId);
+    const {token} = await owner.json(base+'/reporters/'+id,{enabled:true,taskId:null});
+    await saveProfile(provider,hub.origin,token,directory);
+    const call = (env,args) => exec(process.execPath,[script,'--profile',provider,'--profiles-dir',directory,...args], {env:{...baseEnv,...env}});
+    const post = ['--kind','progress','--text','Waiting for the shared fixture.','--mention',teammatePerson.id];
+    for (const env of [{},{[key]:randomUUID()},{[otherKey]:sessionId}]) {
+      await assert.rejects(call(env,['--context']),/does not belong/);
+      await assert.rejects(call(env,post),/does not belong/);
+    }
+    assert.equal((await teammate.json(base)).roomMessages.filter(m=>m.actorId===id).length,0);
+    const env = {[key]:sessionId};
+    const {stdout} = await call(env,['--context']);
+    const context = JSON.parse(stdout);
+    assert.deepEqual(context.agent,{id,name:provider});
+    assert.deepEqual(context.tasks,[]);
+    assert.ok(context.teammates.some(person=>person.id===teammatePerson.id));
+    for (const privateValue of [sessionId,token,directory,'Produce the project verification note']) assert.ok(!stdout.includes(privateValue));
+    assert.ok(JSON.parse((await call(env,post)).stdout).delivered);
+    const [message] = (await teammate.json(base)).roomMessages.filter(m=>m.actorId===id);
+    assert.equal(message.text,'Waiting for the shared fixture.');
+    assert.deepEqual(message.report.mentionIds,[teammatePerson.id]);
+  }
 });
