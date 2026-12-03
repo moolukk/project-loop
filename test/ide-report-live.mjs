@@ -161,7 +161,8 @@ try {
         const raw = call.rawInput;
         const cmd = raw?.CommandLine ?? raw?.command_line ?? raw?.command ?? '';
         const allowed = allowLocalReporter(cmd,helper,provider,profileDir);
-        if (allowed) console.log('Approved bound Antigravity reporter:',cmd.includes('--context')?'context':'publish');
+        if (allowed) console.log('Approved bound Antigravity reporter:',cmd.includes('--context')?'context':'publish',raw?.BypassSandbox ? '(IDE permission prompt)' : '');
+        else console.log('Declined native command outside this test grant.');
         return allowed;
       }};
       const response = await localDesktopTurn(workspace,sessionId,null,prompt,localOperator);

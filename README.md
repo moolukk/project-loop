@@ -62,7 +62,7 @@ Choose a trusted local Streamable HTTP server on `127.0.0.1` or `[::1]`. The fir
 2. Open your connected Codex or Antigravity session in the sidebar. Under **IDE progress reports**, select the shared task and enable reporting. Run the displayed command from the project's root in your IDE terminal, paste the key when prompted, and reload the project's MCP tools before continuing the same conversation. Choose room-only reporting if the agent just needs to share progress.
 3. Work in the bound session. The agent can publish a milestone, mark the task blocked and mention the teammate who can unblock it, or submit it for review. The team sees the update in the room. The person named also sees it under **Mentions**. A person accepts or reopens the task.
 
-Each teammate installs reporting on their own computer. The installer configures the project’s MCP tools and reporting instructions. Codex loads project tools in trusted projects. The key lives separately in the user’s home directory. Choose **Revoke access** in the same panel to stop reporting.
+Each teammate installs reporting on their own computer. The installer configures the project’s MCP tools and reporting instructions. Codex loads project tools in trusted projects. The key lives separately in the user’s home directory. Antigravity may ask for permission to run the local reporting command. The installer also prints a command that resumes the same desktop conversation in the project’s IDE terminal. Choose **Revoke access** in the same panel to stop reporting.
 
 ### Check the connection before an event
 
