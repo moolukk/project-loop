@@ -172,7 +172,7 @@ export function ProjectRoom({ project, me, runAction, open, selectTask, readMent
       <div className="room-controls">
         {agents.length ? <label className="room-target"><AtSign size={15}/><SelectField aria-label={t('Mention an agent','群内唤醒 Agent')} disabled={sending}
           value={draft.targetId} onValueChange={value=>edit({targetId:value})}><option value="">{t('Select agent','选择 Agent')}</option>
-          {agents.map(a=><option key={a.id} value={a.id} disabled={!allowed(a)}>{labelFor(a.id)}{!allowed(a) ? t(' · Restricted',' · 需授权') : !a.online ? t(' · Offline',' · 离线') : ''}</option>)}</SelectField></label> : <span/>}
+          {agents.map(a=><option key={a.id} value={a.id} disabled={!allowed(a)}>{labelFor(a.id)}{!allowed(a) ? t(' · Restricted',' · 需授权') : !a.online ? t(' · Wake on reconnect',' · 重连后唤醒') : ''}</option>)}</SelectField></label> : <span/>}
         <button className="button primary" disabled={sending || !draft.text.trim()}><ArrowUp size={15}/>{t('Send','发送')}</button>
       </div>
     </form>

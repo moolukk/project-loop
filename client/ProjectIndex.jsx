@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { ArrowUpRight, Bot, Check, ChevronDown, Circle, CircleDot, FolderTree, Link2, Plus, UserRound } from 'lucide-react';
-import { useLocale } from './i18n.jsx';
+import { formatTime, useLocale } from './i18n.jsx';
 import { providerName } from '../shared/providers.mjs';
 import { ProjectThreads } from './ProjectThreads.jsx';
 import { phaseText, taskPhase } from './Overview.jsx';
@@ -19,12 +19,14 @@ function Group({ label, count, children }) {
 }
 
 export function ProjectIndex({ project, me, open, overview, selectTask, selectedTaskId }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
   const treeId = useId();
   const people = project.members.filter(m => m.kind === 'human');
   const memberNames = new Map(people.map(person => [person.id,person.name]));
   const agents = project.members.filter(m => m.kind === 'agent' && !m.disabled);
+  const lastPost = new Map();
+  for (const message of project.roomMessages || []) lastPost.set(message.actorId,message.at);
   const tasks = workbenchTasks(project);
   const peer = project.peerRoom;
   const peerCount = peer?.connected;
@@ -65,13 +67,14 @@ export function ProjectIndex({ project, me, open, overview, selectTask, selected
       <Group label={t('Agent sessions','Agent 会话')} count={agents.length}>
         {agents.map(a => {
           const canWake = a.ownerId === me.id || project.grants.some(g => g.sourceId === me.id && g.targetId === a.id);
-          const status = a.example ? t('Example','示例') : !a.online ? t('Offline','离线') : canWake ? t('Available','可唤醒') : t('Restricted','需授权');
+          const status = a.example ? t('Example','示例') : !a.online ? t('Bridge offline','连接器离线') : canWake ? t('Available','可唤醒') : t('Restricted','需授权');
           const owner = a.ownerId === me.id ? t('You','你') : memberNames.get(a.ownerId);
           const provider = providerName(a.provider);
           return <button key={a.id} className="explorer-row" onClick={() => open({type:'member',memberId:a.id})}>
             <Bot size={15}/><span className="explorer-agent" title={a.name}>{a.name}{!a.example &&
               <span>{[provider,owner].filter(Boolean).join(' · ')}</span>}</span>
-            <small className="explorer-presence" data-live={Boolean(!a.example && a.online)}>{status}</small>
+            <small className="explorer-presence" data-live={Boolean(!a.example && a.online)}
+              title={lastPost.has(a.id) ? t('Last room message','最近群发言')+' · '+formatTime(lastPost.get(a.id),locale) : undefined}>{status}</small>
           </button>;
         })}
       </Group>
