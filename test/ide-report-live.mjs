@@ -134,10 +134,15 @@ async function verifyDiscussion({base,agents,helper}) {
   }
   const decision=async()=>(await peer.json(base)).team.decisions.find(d=>d.id===draft.id);
   const first=agents.find(a=>a.provider==='codex'),second=agents.find(a=>a.provider==='antigravity');
+  await waitFor(async()=>(await owner.json(base)).team.decisions.some(d=>d.id.endsWith('.'+draft.id) && d.taskIds.includes(local.id)));
   await locally(first.provider,first.workspace,'Review the open proposal for your assigned task. Your rehearsal measurement is two dropouts in five minutes. Read its original venue sheet and post your own assessment to the actual discussion with decision_reply. Include the exact venue sheet identifier, your measurement, and what you recommend.');
-  await waitFor(async()=>(await decision()).history.some(h=>h.actorId.endsWith('.'+first.agent.id) && h.text.includes(reference)));
+  const firstView=await waitFor(async()=>(await decision()).history.find(h=>h.actorId.endsWith('.'+first.agent.id)));
+  assert.ok(firstView.text.includes(reference),'Codex posted a reply but omitted the exact venue reference.');
+  await waitFor(async()=>(await owner.json(base)).team.decisions.find(d=>d.id.endsWith('.'+draft.id))?.history.some(h=>h.id===firstView.id.slice(-36)));
   await locally(second.provider,second.workspace,'Review the same open projector decision from your existing session. Use project_context to read the original and the prior teammate opinion. Your separate observation is that the spare capture input worked offline. Post your own assessment with decision_reply, quoting the exact venue sheet identifier and naming the other contributor whose observation you considered.');
-  await waitFor(async()=>(await decision()).history.some(h=>h.actorId.endsWith('.'+second.agent.id) && h.text.includes(reference) && /Codex/i.test(h.text)));
+  const secondView=await waitFor(async()=>(await decision()).history.find(h=>h.actorId.endsWith('.'+second.agent.id)));
+  assert.ok(secondView.text.includes(reference),'Antigravity posted a reply but omitted the exact venue reference.');
+  assert.match(secondView.text,/Codex/i,'Antigravity must identify the contributor it read.');
   const open=await decision();assert.equal(open.state,'open');assert.equal(open.ownerId,helper.id);
   if(process.env.LOOP_DISCUSSION_SCREENSHOT){
     const {chromium}=await import('playwright-core'),browser=await chromium.launch({channel:'chrome'});
