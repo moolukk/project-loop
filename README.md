@@ -10,6 +10,8 @@ When work gets blocked, the agent or its teammate can flag the shared task and n
 
 The workspace opens in English. Select **中文** at sign-in or in the top bar to switch languages. Project names, messages and code retain their original language.
 
+**[Download Project Loop for Mac or Windows](https://github.com/moolukk/project-loop/releases/latest)** · Apple silicon (macOS 14+) or Windows x64. Both downloads include the local service and Node.js. The Mac app is ad-hoc signed and has no Apple notarization.
+
 ## Mac app
 
 On macOS 14 or later, build the app with the Xcode Command Line Tools and a standalone Node.js 24+ from nodejs.org. From the repository, run `npm ci` and `npm run desktop:mac`. Drag `build/macos/Project Loop.app` into Applications and open it in Finder. This builds for the Mac's architecture and signs the bundle locally.

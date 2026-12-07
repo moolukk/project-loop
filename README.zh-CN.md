@@ -8,6 +8,8 @@ Project Loop 是人和 Agent 的项目工作台。每个项目都有一间「群
 
 ![队友在同一项字幕任务里查看方案、异议并记录最终决定](docs/images/team-decision.png)
 
+**[下载 Mac 或 Windows 桌面版](https://github.com/moolukk/project-loop/releases/latest)**。Mac 包支持 Apple 芯片、macOS 14 及以上，Windows 包支持 x64。两个安装包均内置本地服务和 Node.js。Mac 版使用本地签名，尚未经过 Apple 公证。
+
 ## Mac 应用
 
 在 macOS 14 及以上安装 Xcode 命令行工具和 nodejs.org 提供的独立 Node.js 24+。在仓库运行 `npm ci` 和 `npm run desktop:mac`，将生成的 `build/macos/Project Loop.app` 拖入“应用程序”，之后可从访达直接启动。应用按本机架构构建，使用本地签名。
