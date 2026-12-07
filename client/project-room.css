@@ -18,6 +18,9 @@
 .room-network-actions .button { font-size:12px; }
 .room-network-reset { background:transparent; border:0; padding:5px 0; color:var(--agent-ink); font:inherit; }
 .room-network-reset:disabled { color:var(--quiet); cursor:default; }
+.room-stream { position:relative; }
+.project-room .room-catchup { position:absolute; inset-inline-end:12px; bottom:10px; display:inline-flex; align-items:center; gap:5px; min-height:36px; padding:4px 12px; border:1px solid var(--agent-ink); border-radius:20px; background:var(--surface-up); color:var(--agent-ink); font:inherit; font-size:13px; font-variant-numeric:tabular-nums; }
+.room-catchup:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 .room-log { margin: 0; padding: 4px 6px 15px 0; height: clamp(240px,calc(100dvh - 260px),840px); overflow-y: auto; scrollbar-width: thin; }
 .room-empty { margin: 20px 0; color: var(--quiet); font-size: 13px; }
 .room-link-notice { margin:8px 0; color:var(--muted); font-size:12px; }

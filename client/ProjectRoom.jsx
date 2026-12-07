@@ -2,7 +2,7 @@ import {referenceParts} from './file-index.js';
 import { teamLabel } from './TeamWork.jsx';
 import { SelectField } from './SelectField.jsx';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, AtSign, Code2, Gavel, ListPlus } from 'lucide-react';
+import { ArrowDown, ArrowUp, AtSign, Code2, Gavel, ListPlus } from 'lucide-react';
 import { formatTime, useLocale } from './i18n.jsx';
 import { localizeError } from './i18n-errors.js';
 import { roomAgentLabels, roomMention } from './room-mentions.js';
@@ -37,6 +37,12 @@ export function ProjectRoom({ project, me, runAction, open, selectTask, readMent
   const log = useRef(null), atEnd = useRef(true);
   const messages = project.roomMessages || [];
   const byId = new Map(messages.map(m=>[m.id,m]));
+  const [historyEnd, setHistoryEnd] = useState(null);
+  const latest = messages.at(-1);
+  const boundary = historyEnd ? messages.findIndex(m => m.id === historyEnd.id) : -1;
+  const newCount = !historyEnd ? 0 : boundary >= 0 ? messages.length - boundary - 1 :
+    messages.filter(m => m.at > historyEnd.at).length;
+  const latestLabel = t('Jump to latest messages', '跳到最新消息');
   const [linkedId,setLinkedId] = useState(messageFromLocation);
   const hasLinkedMessage = byId.has(linkedId);
   const createTaskLabel = t('Create task from message','从消息创建任务');
@@ -66,6 +72,7 @@ export function ProjectRoom({ project, me, runAction, open, selectTask, readMent
     atEnd.current = false;
     target.focus({preventScroll:true});
     target.scrollIntoView({block:'nearest'});
+    trackPosition(log.current);
   },[linkedId,hasLinkedMessage]);
   useEffect(() => {
     if(log.current && atEnd.current) log.current.scrollTop = log.current.scrollHeight;
@@ -103,6 +110,28 @@ export function ProjectRoom({ project, me, runAction, open, selectTask, readMent
     };
   }, [messages, me.id, readMentions, markMentionsRead]);
 
+  function followLatest(focus = false) {
+    const el = log.current;
+    atEnd.current = true;
+    setHistoryEnd(null);
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    if (focus) el.querySelector('article:last-of-type')?.focus({preventScroll:true});
+    if (messageFromLocation()) {
+      const url = new URL(location.href);
+      const hash = new URLSearchParams(url.hash.slice(1));
+      hash.delete('message');
+      url.hash = hash.toString();
+      history.replaceState(history.state, '', url);
+      setLinkedId('');
+    }
+  }
+  function trackPosition(el) {
+    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    if (atEnd.current) setHistoryEnd(null);
+    else if (latest) setHistoryEnd(previous => previous || {id:latest.id, at:latest.at});
+  }
+
   function edit(changes) {
     setError('');
     setDraft(d=>({...d,...changes,clientId:crypto.randomUUID()}));
@@ -117,51 +146,55 @@ export function ProjectRoom({ project, me, runAction, open, selectTask, readMent
     setSending(true);
     try {
       const result = await runAction('room',{text,targetId,clientId:draft.clientId});
-      if (result) { atEnd.current=true; setDraft(fresh()); if(log.current) log.current.scrollTop=log.current.scrollHeight; }
+      if (result) { setDraft(fresh()); followLatest(); }
     } finally { setSending(false); }
   }
   return <section className="project-room">
     <header className="room-heading"><h1>{t('Room','群会话')}</h1><RoomConnection project={project} runAction={runAction}/></header>
     {linkedId && !hasLinkedMessage && <p className="room-link-notice" role="status">{t('The linked message is unavailable on this device.','本机暂时没有这条来源消息。')}</p>}
-    <div ref={log} className="room-log" role="log" aria-label={t('Room messages','群消息记录')} aria-live="polite" onScroll={e=>{
-      const el=e.currentTarget; atEnd.current=el.scrollHeight-el.scrollTop-el.clientHeight<40;
-    }}>
-      {!messages.length && <p className="room-empty">{t('No messages yet','还没有群消息')}</p>}
-      {messages.map(m=>{
-        const author=members.get(m.actorId), agent=author?.kind==='agent', run=runs.get(m.runId);
-        const mine = m.actorId === me.id || (agent && author.ownerId === me.id);
-        const parent=byId.get(m.replyTo);
-        const report = m.report || m.humanUpdate;
-        const decision = m.decision && project.team?.decisions.find(d=>d.id === (m.decision.decisionId || m.id));
-        const workId = m.taskHandoff?.taskId || report?.taskId || m.taskShare?.taskId || m.taskReview?.taskId || m.taskPlan?.taskId;
-        const work = workId && project.sharedWork?.find(item => item.id === workId);
-        const deliveryLabel=deliveryLabels[run?.status || m.delivery];
-        return <article className="room-message" id={anchorFor(m.id)} data-message-id={m.id} tabIndex={-1} data-linked={linkedId === m.id || undefined} data-side={mine ? 'mine' : 'theirs'} data-author={agent ? 'agent' : 'human'} key={m.id}>
-          <span className={'avatar sm '+(agent?'agent':'human')} aria-hidden="true">{agent?<Code2 size={15}/>:Array.from(author?.name || t('Member','人'))[0]}</span>
-          <div className="message-body">
-            <header><strong>{labelFor(m.actorId) || t('Project member','项目成员')}</strong>{agent && <small>{mine ? t('Your agent','你的 Agent') : 'Agent'}</small>}<time dateTime={m.at}>{formatTime(m.at,locale)}</time>
-              {!decision && <button type="button" className="room-create-task" title={t('Propose decision from message','从消息发起决策')} aria-label={t('Propose decision from message','从消息发起决策')} onClick={()=>open({type:'propose',sourceId:m.id,taskId:work?.id})}><Gavel size={14}/></button>}
-              <button type="button" className="room-create-task" title={createTaskLabel} aria-label={createTaskLabel} onClick={() => open({type:'task',sourceMessageId:m.id})}><ListPlus size={15}/></button>
-            </header>
-            <div className="message-bubble">
-              {parent && <span className="room-quote">{labelFor(parent.actorId) || t('Project member','项目成员')} · {parent.text}</span>}
-              {decision && <div className="room-work-reference"><span>{teamLabel(m.decision.kind,t)}</span><button onClick={()=>open({type:'decision',id:decision.id})}>{decision.title}</button></div>}
-              {(report || work) && <div className="room-work-reference">
-                {m.taskHandoff && <span>{teamLabel({offer:'offered',take:'taken',pass:'passed',withdraw:'withdrawn'}[m.taskHandoff.kind],t)}{m.taskHandoff.to && ' · '+labelFor(m.taskHandoff.to)}</span>}
-                {m.taskPlan && <span>{t('Updated task plan','更新分工')} · {labelFor(m.taskPlan.assigneeId) || t('Unassigned','未分配')}{m.taskPlan.due && ' · '+m.taskPlan.due}</span>}
-                {m.taskShare && <span>{t('Shared task','分享了任务')}</span>}
-                {m.taskReview && <span>{m.taskReview.accepted ? t('Accepted task','验收了任务') : t('Reopened task','重新打开了任务')}</span>}
-                {report && <ReportLabel kind={report.kind}/>}
-                {work && <button onClick={() => selectTask(work.id)}>{work.title}</button>}
-              </div>}
-              {m.taskHandoff?.next && <p>{t('Next step','下一步')} · {m.taskHandoff.next}</p>}
-              {(!(m.taskShare || m.taskReview || m.taskPlan) || !work) && <p>{m.targetId && <b>@{labelFor(m.targetId)} </b>}{referenceParts(m.text).map((part,index)=>typeof part === 'string' ? part : <button key={index} className="source-ref" onClick={()=>openFile(part)}>{part.path}:{part.line}</button>)}</p>}
-              <MentionNames ids={report?.mentionIds} members={project.members} me={me}/>
+    <div className="room-stream">
+      <div ref={log} className="room-log" role="log" aria-label={t('Room messages','群消息记录')} aria-live="polite" onScroll={e=>trackPosition(e.currentTarget)}>
+        {!messages.length && <p className="room-empty">{t('No messages yet','还没有群消息')}</p>}
+        {messages.map(m=>{
+          const author=members.get(m.actorId), agent=author?.kind==='agent', run=runs.get(m.runId);
+          const mine = m.actorId === me.id || (agent && author.ownerId === me.id);
+          const parent=byId.get(m.replyTo);
+          const report = m.report || m.humanUpdate;
+          const decision = m.decision && project.team?.decisions.find(d=>d.id === (m.decision.decisionId || m.id));
+          const workId = m.taskHandoff?.taskId || report?.taskId || m.taskShare?.taskId || m.taskReview?.taskId || m.taskPlan?.taskId;
+          const work = workId && project.sharedWork?.find(item => item.id === workId);
+          const deliveryLabel=deliveryLabels[run?.status || m.delivery];
+          return <article className="room-message" id={anchorFor(m.id)} data-message-id={m.id} tabIndex={-1} data-linked={linkedId === m.id || undefined} data-side={mine ? 'mine' : 'theirs'} data-author={agent ? 'agent' : 'human'} key={m.id}>
+            <span className={'avatar sm '+(agent?'agent':'human')} aria-hidden="true">{agent?<Code2 size={15}/>:Array.from(author?.name || t('Member','人'))[0]}</span>
+            <div className="message-body">
+              <header><strong>{labelFor(m.actorId) || t('Project member','项目成员')}</strong>{agent && <small>{mine ? t('Your agent','你的 Agent') : 'Agent'}</small>}<time dateTime={m.at}>{formatTime(m.at,locale)}</time>
+                {!decision && <button type="button" className="room-create-task" title={t('Propose decision from message','从消息发起决策')} aria-label={t('Propose decision from message','从消息发起决策')} onClick={()=>open({type:'propose',sourceId:m.id,taskId:work?.id})}><Gavel size={14}/></button>}
+                <button type="button" className="room-create-task" title={createTaskLabel} aria-label={createTaskLabel} onClick={() => open({type:'task',sourceMessageId:m.id})}><ListPlus size={15}/></button>
+              </header>
+              <div className="message-bubble">
+                {parent && <span className="room-quote">{labelFor(parent.actorId) || t('Project member','项目成员')} · {parent.text}</span>}
+                {decision && <div className="room-work-reference"><span>{teamLabel(m.decision.kind,t)}</span><button onClick={()=>open({type:'decision',id:decision.id})}>{decision.title}</button></div>}
+                {(report || work) && <div className="room-work-reference">
+                  {m.taskHandoff && <span>{teamLabel({offer:'offered',take:'taken',pass:'passed',withdraw:'withdrawn'}[m.taskHandoff.kind],t)}{m.taskHandoff.to && ' · '+labelFor(m.taskHandoff.to)}</span>}
+                  {m.taskPlan && <span>{t('Updated task plan','更新分工')} · {labelFor(m.taskPlan.assigneeId) || t('Unassigned','未分配')}{m.taskPlan.due && ' · '+m.taskPlan.due}</span>}
+                  {m.taskShare && <span>{t('Shared task','分享了任务')}</span>}
+                  {m.taskReview && <span>{m.taskReview.accepted ? t('Accepted task','验收了任务') : t('Reopened task','重新打开了任务')}</span>}
+                  {report && <ReportLabel kind={report.kind}/>}
+                  {work && <button onClick={() => selectTask(work.id)}>{work.title}</button>}
+                </div>}
+                {m.taskHandoff?.next && <p>{t('Next step','下一步')} · {m.taskHandoff.next}</p>}
+                {(!(m.taskShare || m.taskReview || m.taskPlan) || !work) && <p>{m.targetId && <b>@{labelFor(m.targetId)} </b>}{referenceParts(m.text).map((part,index)=>typeof part === 'string' ? part : <button key={index} className="source-ref" onClick={()=>openFile(part)}>{part.path}:{part.line}</button>)}</p>}
+                <MentionNames ids={report?.mentionIds} members={project.members} me={me}/>
+              </div>
+              {deliveryLabel && <small className="room-status">{run?.error ? localizeError(run.error,locale) : t(...deliveryLabel)}</small>}
             </div>
-            {deliveryLabel && <small className="room-status">{run?.error ? localizeError(run.error,locale) : t(...deliveryLabel)}</small>}
-          </div>
-        </article>;
-      })}
+          </article>;
+        })}
+      </div>
+      {newCount > 0 && <button type="button" className="room-catchup"
+        aria-label={latestLabel+' · '+t(newCount+' new',newCount+' 条新消息')} title={latestLabel} onClick={() => followLatest(true)}>
+        <ArrowDown size={15} aria-hidden="true"/><span>{newCount}</span>
+      </button>}
     </div>
     <form className="room-composer" onSubmit={send}>
       <textarea aria-label={t('Room message','群消息')} rows={2} maxLength={4000} placeholder={t('Message the room…','发到群会话…')} disabled={sending}
