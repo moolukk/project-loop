@@ -208,6 +208,21 @@ final class Workbench: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         decisionHandler(.cancel)
     }
 
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        guard frame.isMainFrame, let url = frame.request.url, local(url) else {
+            completionHandler(nil)
+            return
+        }
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = parameters.allowsDirectories
+        picker.canChooseFiles = !parameters.allowsDirectories
+        picker.allowsMultipleSelection = !parameters.allowsDirectories && parameters.allowsMultipleSelection
+        picker.beginSheetModal(for: window) { result in
+            completionHandler(result == .OK ? picker.urls : nil)
+        }
+    }
+
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url, local(url) { web.load(action.request) }
