@@ -1,0 +1,73 @@
+import {field, requireThat} from './store.mjs';
+
+export function handoffData(data, ref) {
+  requireThat(['offer','take','pass'].includes(data.kind),400,'Invalid handoff action');
+  const taskId=ref(data.taskId),shareMessageId=ref(data.shareMessageId),base=ref(data.base),revision=ref(data.revision);
+  requireThat(taskId && shareMessageId && base && revision,400,'Invalid handoff reference');
+  if(data.kind !== 'offer') return {kind:data.kind,taskId,shareMessageId,base,revision};
+  const to=ref(data.to);
+  requireThat(to,400,'Choose a teammate');
+  return {kind:'offer',taskId,shareMessageId,base,revision,to,sourceId:ref(data.sourceId)||null,next:field(data.next,1200,'Next step')};
+}
+
+// Offers can reach a third device after their answers. Follow explicit parent references.
+// Only one identity can advance each step: the owner offers, the named recipient answers.
+export function handoffProjection(project,tasks) {
+  const messages=project.roomMessages||[], byBase=new Map(), humans=new Set((project.members||[]).filter(m=>m.kind==='human').map(m=>m.id));
+  const epochs=new Map(), current=new Map();
+  function epoch(task,id,owner){
+    const item={task,id,owner:owner||null,open:true};
+    epochs.set(id,item);current.set(task.id,item);
+  }
+  for(const task of tasks.values())epoch(task,task.shareMessageId,null);
+  for(const m of messages){
+    const h=m.taskHandoff;
+    if(h){
+      if(!byBase.has(h.base))byBase.set(h.base,new Map());
+      const branches=byBase.get(h.base);if(!branches.has(h.revision))branches.set(h.revision,[]);
+      branches.get(h.revision).push(m);continue;
+    }
+    if(m.taskPlan){
+      const p=m.taskPlan,task=tasks.get(p.taskId);
+      if(!task||task.publishedBy!==m.actorId||task.shareMessageId!==p.shareMessageId||p.revision!==(task._plan||task.shareMessageId))continue;
+      task._plan=m.id;epoch(task,m.id,p.assigneeId);
+    }
+    if(m.taskReview){
+      const r=m.taskReview,task=tasks.get(r.taskId);
+      if(!task||r.shareMessageId!==task.shareMessageId)continue;
+      const item=current.get(task.id);
+      if(r.accepted)item.open=false;
+      else if(!item.open)epoch(task,m.id,Object.hasOwn(r,'resumeOwner')?r.resumeOwner:item.owner);
+    }
+  }
+  for(const e of epochs.values()){
+    const {task}=e, branches=byBase.get(e.id);
+    let owner=e.owner,revision=e.id,pending=null;
+    const history=task.handoffs??=[];
+    while(branches?.has(revision)){
+      const m=branches.get(revision).find(candidate=>{
+        const h=candidate.taskHandoff;
+        if(h.taskId!==task.id||h.shareMessageId!==task.shareMessageId||!humans.has(candidate.actorId))return false;
+        if(pending)return h.kind!=='offer'&&candidate.actorId===pending.to;
+        return h.kind==='offer'&&candidate.actorId===(owner||task.publishedBy)&&h.to!==candidate.actorId&&humans.has(h.to);
+      });
+      if(!m)break;
+      const h=m.taskHandoff;
+      if(!pending){
+        pending={id:m.id,from:m.actorId,to:h.to,at:m.at,done:m.text,next:h.next,sourceId:h.sourceId,state:'offered'};
+        history.push(pending);
+      }else{
+        pending.state=h.kind==='take'?'taken':'passed';pending.response=m.text;pending.receipt=m.id;pending.respondedAt=m.at;
+        if(h.kind==='take')owner=m.actorId;
+        pending=null;
+      }
+      revision=m.id;
+    }
+    if(pending&&(current.get(task.id)!==e||!e.open))pending.state='expired';
+    if(current.get(task.id)===e){
+      task.handoffBase=e.id;task.handoffRevision=revision;task.pendingHandoff=pending?.state==='offered'?pending:null;
+      if(e.owner || history.some(row=>row.state==='taken') || task.planRevision || e.id!==task.shareMessageId)task.assigneeId=owner;
+    }
+  }
+  for(const task of tasks.values())delete task._plan;
+}

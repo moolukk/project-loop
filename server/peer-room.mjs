@@ -1,3 +1,4 @@
+import {handoffData} from './task-handoffs.mjs';
 import { decisionData, dueDate } from './team-work.mjs';
 import { hash, makeProject, mayWake, memberOf, projectAccess, queueRoomRun, requireThat, secret, field } from './store.mjs';
 import { reportKinds } from './shared-reports.mjs';
@@ -90,10 +91,12 @@ export function importRoster(project, device, remote, data) {
 export function localMessage(m, device) {
   const wire = { id: m.id, author: m.actorId, at: m.at, text: m.text, target: wireId(device, m.targetId), reply: wireId(device, m.replyTo) };
   if (m.taskShare) wire.taskShare = { taskId: wireId(device, m.taskShare.taskId), title: m.taskShare.title };
+  if (m.taskHandoff) wire.taskHandoff = handoffData(m.taskHandoff,ref=>wireId(device,ref));
   if (m.taskPlan) wire.taskPlan = {taskId:wireId(device,m.taskPlan.taskId),shareMessageId:wireId(device,m.taskPlan.shareMessageId),
     revision:wireId(device,m.taskPlan.revision),assigneeId:wireId(device,m.taskPlan.assigneeId),due:m.taskPlan.due};
   if (m.taskReview) wire.taskReview = { taskId: wireId(device, m.taskReview.taskId),
-    shareMessageId: wireId(device, m.taskReview.shareMessageId), accepted: m.taskReview.accepted };
+    shareMessageId: wireId(device, m.taskReview.shareMessageId), accepted: m.taskReview.accepted,
+    ...(Object.hasOwn(m.taskReview,'resumeOwner')?{resumeOwner:wireId(device,m.taskReview.resumeOwner)}:{}) };
   if (m.decision) wire.decision = decisionData(m.decision, ref => wireId(device,ref));
   const update = m.report || m.humanUpdate;
   if (update) wire[m.report ? 'report' : 'humanUpdate'] = { kind:update.kind, taskId:wireId(device,update.taskId),
@@ -111,12 +114,15 @@ export function importMessage(project, device, remote, data) {
   const text = field(data.text, author.kind === 'agent' ? 20000 : 4000, '群消息');
   const targetId = localId(device, data.target);
   const message = { id, peer: remote, actorId: author.id, at: new Date(data.at).toISOString(), text, targetId, replyTo: localId(device, data.reply) };
-  const updates = [data.taskShare, data.taskReview, data.report, data.humanUpdate, data.decision, data.taskPlan].filter(Boolean);
+  const updates = [data.taskShare, data.taskReview, data.report, data.humanUpdate, data.decision, data.taskPlan, data.taskHandoff].filter(Boolean);
   if (updates.length) {
     requireThat(!targetId && !message.replyTo && updates.length === 1, 400, 'Invalid project update');
     if (data.decision) {
       requireThat(author.kind === 'human' || data.decision.kind === 'propose',400,'Invalid decision author');
       message.decision = decisionData(data.decision, ref => localId(device,ref));
+    } else if(data.taskHandoff){
+      requireThat(author.kind==='human',400,'Invalid handoff author');
+      message.taskHandoff = handoffData(data.taskHandoff,ref=>localId(device,ref));
     } else if (data.taskPlan) {
       const p = data.taskPlan, taskId = localId(device,p.taskId), shareMessageId = localId(device,p.shareMessageId), revision = localId(device,p.revision);
       requireThat(author.kind==='human' && [taskId,shareMessageId,revision].every(ref=>ref?.startsWith(remote+'.')),400,'Invalid task plan');
@@ -135,7 +141,8 @@ export function importMessage(project, device, remote, data) {
       const taskId = localId(device, review.taskId), shareMessageId = localId(device, review.shareMessageId);
       requireThat(author.kind === 'human' && typeof review.accepted === 'boolean' && taskId?.startsWith(remote + '.')
         && shareMessageId?.startsWith(remote + '.'), 400, 'Invalid task review');
-      message.taskReview = { taskId, shareMessageId, accepted: review.accepted };
+      message.taskReview = { taskId, shareMessageId, accepted: review.accepted,
+        ...(Object.hasOwn(review,'resumeOwner')?{resumeOwner:localId(device,review.resumeOwner)}:{}) };
     } else {
       const report = data.report || data.humanUpdate;
       requireThat(author.kind === (data.report ? 'agent' : 'human') && reportKinds.includes(report.kind), 400, 'Invalid agent report');

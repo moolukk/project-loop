@@ -71,7 +71,8 @@ export function shareTask(project, actorId, taskId) {
 export function shareReview(project, actorId, task) {
   const share = project.roomMessages?.find(m => !m.peer && m.taskShare?.taskId === task.id);
   if (share) project.roomMessages.push({id:id(), at:now(), actorId, text:task.title,
-    taskReview:{taskId:task.id, shareMessageId:share.id, accepted:task.status === 'done'}});
+    taskReview:{taskId:task.id, shareMessageId:share.id, accepted:task.status === 'done',
+      ...(task.status === 'done' ? {} : {resumeOwner:sharedWork(project).find(w=>w.id===task.id)?.assigneeId ?? null})}});
 }
 
 export function handleIdeReport({req, path, body, store}) {

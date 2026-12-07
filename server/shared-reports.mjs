@@ -1,3 +1,5 @@
+import {handoffProjection} from './task-handoffs.mjs';
+
 export const reportKinds = ['progress', 'blocked', 'ready'];
 
 export function sharedWork(project) {
@@ -41,5 +43,6 @@ export function sharedWork(project) {
     if (kinds.size) task.kind = kinds.has('blocked') ? 'blocked' : kinds.has('progress') ? 'progress' : 'ready';
     task.reports.sort((a,b) => a.at.localeCompare(b.at) || a.messageId.slice(-36).localeCompare(b.messageId.slice(-36)));
   }
+  handoffProjection(project,tasks);
   return [...tasks.values()].sort((a,b) => a.title.localeCompare(b.title) || a.id.slice(-36).localeCompare(b.id.slice(-36)));
 }

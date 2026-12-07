@@ -1,3 +1,4 @@
+import {HandoffForm} from './Handoffs.jsx';
 import { DecisionDetail, ProposalForm, TaskCollaboration, TaskPlanForm, WorkUpdateForm } from './TeamWork.jsx';
 import { nativeMac, nodeTool } from './local-command.js';
 import { SelectField } from './SelectField.jsx';
@@ -198,7 +199,7 @@ function TaskTitle({ project, task, me, onEditStatus, onClaim, copyLink, enterRo
       <MessageSquare size={14}/>{t('View source message', '查看来源消息')}<ArrowUpRight size={12}/>
     </button>}
     <div className="assignee"><User size={15} /><span>{task.assigneeId ? t('Assigned to', '负责人') + ' · ' + memberName(project, task.assigneeId, t) : t('Unassigned', '尚未分配负责人')}</span>
-      {!complete && !project.sharedWork?.some(w=>w.id===task.id && w.planRevision) && (!task.assigneeId || task.assigneeId === me.id) && <button onClick={() => onClaim(!task.assigneeId)}>
+      {!complete && !project.sharedWork?.some(w=>w.id===task.id && (w.planRevision || w.handoffs?.length)) && (!task.assigneeId || task.assigneeId === me.id) && <button onClick={() => onClaim(!task.assigneeId)}>
         {task.assigneeId ? t('Release task', '释放任务') : t('Claim task', '接手任务')}</button>}</div>
     {task.acceptance && <div className="acceptance"><ListFilter size={17} /><div><strong>{t('Acceptance criteria', '验收要求')}</strong><p>{task.acceptance}</p></div></div>}
     {complete && <p className="review-by"><Check size={14} /> {memberName(project, task.reviewedBy, t)} {t('accepted this task ·', '已验收 ·')} {formatTime(task.reviewedAt, locale)}</p>}
@@ -275,7 +276,7 @@ function TaskView({ project, task, me, runAction, open, notify, enterRoom }) {
   return <section className="task-view">
     <div className="task-top"><TaskTitle project={project} task={task} me={me} enterRoom={enterRoom} copyLink={() => notify(writeClipboard(location.href), ['Task link copied.', '已复制任务链接'])} onClaim={claim => runAction(`tasks/${task.id}`, { claim })}
       onEditStatus={() => runAction(`tasks/${task.id}`, { status: task.status === 'done' ? 'open' : 'done' })} /></div>
-    {shared && <TaskCollaboration {...{me,project,open}} work={shared}/>}
+    {shared && <TaskCollaboration {...{me,project,open,enterRoom}} work={shared}/>}
     {shared ? <SharedTaskUpdates work={shared} {...{project, me, enterRoom}}/> : task.status !== 'done' && <button className="source-ref" disabled={sharing} onClick={async () => {
       setSharing(true);
       try { await runAction('share-task/' + task.id, {}); }
@@ -850,6 +851,10 @@ function Workspace() {
         goRoom={id=>{close();enterRoom(id);}} goTask={id=>{close();selectTask(id);}}/>
     </Modal>;
   }
+  if (current && modal?.type === 'handoff') {
+    const work=current.sharedWork.find(w=>w.id===modal.id);
+    if(work) dialog=<Modal title={t('Task handoff','任务交接')} close={close}><HandoffForm project={current} work={work} me={me} runAction={action} close={close}/></Modal>;
+  }
   if (current && modal?.type === 'task-plan') {
     const work = current.sharedWork.find(w=>w.id===modal.id);
     if (work) dialog = <Modal title={t('Assign & schedule','安排分工')} close={close}>
@@ -963,7 +968,7 @@ function Workspace() {
             {task ? <TaskView enterRoom={enterRoom} notify={notify} key={me.id + task.id} task={task} project={current} me={me} runAction={action} open={open} /> :
               <section className="task-view"><div className="task-top"><div className="status-line"><span className="task-number">{t('Shared task','共享任务')}</span>
                 <span className="tag">{phaseText(taskPhase(current,shared),t)}</span></div><h1>{shared.title}</h1></div>
-                <TaskCollaboration me={me} project={current} work={shared} open={open}/>
+                <TaskCollaboration enterRoom={enterRoom} me={me} project={current} work={shared} open={open}/>
                 <SharedTaskUpdates work={shared} project={current} me={me} enterRoom={enterRoom}/>
               </section>}</> :
           (desk === 'relay' || desk === 'proof') ? <DeskPreview key={projectId} mode={desk} project={current} who={id => memberName(current, id, t)} open={open} selectTask={selectTask}/> :

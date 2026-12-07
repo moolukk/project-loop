@@ -133,7 +133,7 @@ export function ProjectRoom({ project, me, runAction, open, selectTask, readMent
         const parent=byId.get(m.replyTo);
         const report = m.report || m.humanUpdate;
         const decision = m.decision && project.team?.decisions.find(d=>d.id === (m.decision.decisionId || m.id));
-        const workId = report?.taskId || m.taskShare?.taskId || m.taskReview?.taskId || m.taskPlan?.taskId;
+        const workId = m.taskHandoff?.taskId || report?.taskId || m.taskShare?.taskId || m.taskReview?.taskId || m.taskPlan?.taskId;
         const work = workId && project.sharedWork?.find(item => item.id === workId);
         const deliveryLabel=deliveryLabels[run?.status || m.delivery];
         return <article className="room-message" id={anchorFor(m.id)} data-message-id={m.id} tabIndex={-1} data-linked={linkedId === m.id || undefined} data-side={mine ? 'mine' : 'theirs'} data-author={agent ? 'agent' : 'human'} key={m.id}>
@@ -147,12 +147,14 @@ export function ProjectRoom({ project, me, runAction, open, selectTask, readMent
               {parent && <span className="room-quote">{labelFor(parent.actorId) || t('Project member','项目成员')} · {parent.text}</span>}
               {decision && <div className="room-work-reference"><span>{teamLabel(m.decision.kind,t)}</span><button onClick={()=>open({type:'decision',id:decision.id})}>{decision.title}</button></div>}
               {(report || work) && <div className="room-work-reference">
+                {m.taskHandoff && <span>{teamLabel({offer:'offered',take:'taken',pass:'passed'}[m.taskHandoff.kind],t)}{m.taskHandoff.to && ' · '+labelFor(m.taskHandoff.to)}</span>}
                 {m.taskPlan && <span>{t('Updated task plan','更新分工')} · {labelFor(m.taskPlan.assigneeId) || t('Unassigned','未分配')}{m.taskPlan.due && ' · '+m.taskPlan.due}</span>}
                 {m.taskShare && <span>{t('Shared task','分享了任务')}</span>}
                 {m.taskReview && <span>{m.taskReview.accepted ? t('Accepted task','验收了任务') : t('Reopened task','重新打开了任务')}</span>}
                 {report && <ReportLabel kind={report.kind}/>}
                 {work && <button onClick={() => selectTask(work.id)}>{work.title}</button>}
               </div>}
+              {m.taskHandoff?.next && <p>{t('Next step','下一步')} · {m.taskHandoff.next}</p>}
               {(!(m.taskShare || m.taskReview || m.taskPlan) || !work) && <p>{m.targetId && <b>@{labelFor(m.targetId)} </b>}{referenceParts(m.text).map((part,index)=>typeof part === 'string' ? part : <button key={index} className="source-ref" onClick={()=>openFile(part)}>{part.path}:{part.line}</button>)}</p>}
               <MentionNames ids={report?.mentionIds} members={project.members} me={me}/>
             </div>

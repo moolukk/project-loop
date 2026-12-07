@@ -1,4 +1,5 @@
 import { field, hash, id, memberOf, now, requireThat } from './store.mjs';
+import {handoffData} from './task-handoffs.mjs';
 import { reportKinds, sharedWork } from './shared-reports.mjs';
 
 const phases = { confirm:'confirmed', decline:'declined', reopen:'open' };
@@ -70,19 +71,25 @@ export function projectDecisions(project) {
   return {items:[...proposals.values()], acceptedEvents};
 }
 
-export function teamSnapshot(project, actorId, readIds = []) {
+export function teamSnapshot(project, actorId, readIds = [], work = sharedWork(project)) {
   const read = new Set(readIds);
   const {items, acceptedEvents} = projectDecisions(project);
+  const handoffEvents = new Map();
+  for(const w of work)for(const h of w.handoffs){
+    handoffEvents.set(h.id,{kind:'offered',taskId:w.id,to:h.to});
+    if(h.receipt)handoffEvents.set(h.receipt,{kind:h.state,taskId:w.id,to:h.from});
+  }
   const updates = [];
   for (const m of project.roomMessages || []) {
     const report = m.report || m.humanUpdate;
-    const kind = m.decision ? (acceptedEvents.has(m.id) && m.decision.kind) :
+    const transfer=handoffEvents.get(m.id);
+    const kind = m.taskHandoff ? transfer?.kind : m.decision ? (acceptedEvents.has(m.id) && m.decision.kind) :
       report?.kind || (m.taskPlan ? 'scheduled' : m.taskReview ? (m.taskReview.accepted ? 'accepted' : 'reopened') : m.taskShare && 'shared');
     if (!kind) continue;
     const decisionId = m.decision && (m.decision.decisionId || m.id);
     updates.push({id:m.id, unread:m.actorId !== actorId && !read.has(m.id), kind, actorId:m.actorId, at:m.at, text:m.text,
-      decisionId, due:m.taskPlan?.due, taskId:report?.taskId || m.taskShare?.taskId || m.taskReview?.taskId || m.taskPlan?.taskId,
-      mentionIds:report?.mentionIds || (m.taskPlan?.assigneeId ? [m.taskPlan.assigneeId] : [])});
+      decisionId, due:m.taskPlan?.due, taskId:transfer?.taskId || report?.taskId || m.taskShare?.taskId || m.taskReview?.taskId || m.taskPlan?.taskId,
+      mentionIds:transfer ? [transfer.to] : report?.mentionIds || (m.taskPlan?.assigneeId ? [m.taskPlan.assigneeId] : [])});
   }
   return {decisions:items, updates:updates.reverse(), unread:updates.filter(u => u.unread).length};
 }
@@ -126,6 +133,23 @@ export function postTeamUpdate(project, actorId, action, body) {
       requireThat(item.revision === d.revision && (d.kind === 'reopen') === (item.state !== 'open'),409,'Decision changed. Review the current version.');
     }
     m.decision = d;
+  } else if(action==='handoffs'){
+    const work=sharedWork(project).find(w=>w.id===body.taskId);
+    requireThat(work,404,'Shared task not found');
+    requireThat(!work.accepted && work.handoffRevision===body.revision && work.handoffBase===body.base,409,'Handoff changed. Reopen the task.');
+    const h=handoffData({...body,shareMessageId:work.shareMessageId},v=>{
+      requireThat(v==null||typeof v==='string'&&v.length<=100,400,'Invalid handoff reference');
+      return v;
+    });
+    if(h.kind==='offer'){
+      requireThat(!work.pendingHandoff,409,'A handoff is awaiting a response');
+      requireThat(actorId===(work.assigneeId||work.publishedBy),403,'Only the current owner can offer a handoff');
+      requireThat(h.to!==actorId && memberOf(project,h.to)?.kind==='human',400,'Choose another teammate');
+      requireThat(!h.sourceId || messages.some(r=>r.id===h.sourceId),400,'Unknown source message');
+    }else{
+      requireThat(work.pendingHandoff?.to===actorId,403,'Only the named recipient can answer this handoff');
+    }
+    m.taskHandoff=h;
   } else if (action === 'task-plan') {
     const work = sharedWork(project).find(w => w.id === body.taskId);
     requireThat(work && work.publishedBy === actorId && !work.id.includes('.'),403,'Only the task publisher can schedule it');

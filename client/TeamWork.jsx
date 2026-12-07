@@ -1,37 +1,22 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { ArrowUpRight, Check, Gavel, Link2, MessageSquare, Plus } from 'lucide-react';
 import { formatTime, useLocale } from './i18n.jsx';
 import { SelectField } from './SelectField.jsx';
 import './team-work.css';
+import {usePost} from './team-post.js';
+import {HandoffTrail} from './Handoffs.jsx';
 
 const labels = {
   open:['Awaiting decision','待决定'], confirmed:['Confirmed','已确认'], declined:['Declined','未采纳'],
   propose:['Proposed','发起提案'], confirm:['Confirmed','确认决定'], decline:['Declined','未采纳'], reopen:['Reopened','重新讨论'],
   support:['Support','赞同'], concern:['Concern','有异议'], comment:['Comment','补充意见'],
   scheduled:['Task plan updated','更新了分工'], shared:['Task shared','分享任务'], accepted:['Task accepted','任务已验收'], reopened:['Task reopened','任务已重开'],
+  offered:['Handoff offered','发起交接'], taken:['Handoff accepted','已接手'], passed:['Handoff declined','暂不接手'],
   progress:['In progress','进行中'], blocked:['Blocked','受阻'], ready:['Ready for review','待验收'],
 };
 export const teamLabel = (kind,t) => labels[kind] ? t(...labels[kind]) : kind;
 const people = project => project.members.filter(m => m.kind === 'human' && !m.example);
 const nameOf = (project,id) => project.members.find(m => m.id === id)?.name || '—';
-
-function usePost(runAction, path) {
-  const inflight = useRef(false), request = useRef(null);
-  const [busy,setBusy] = useState(false);
-  async function post(body) {
-    if (inflight.current) return null;
-    const content = JSON.stringify(body);
-    if (request.current?.content !== content) request.current = {content, id:crypto.randomUUID()};
-    inflight.current = true;
-    setBusy(true);
-    try {
-      const result = await runAction(path,{...body, requestId:request.current.id});
-      if (result) request.current = null;
-      return result;
-    } finally { inflight.current = false; setBusy(false); }
-  }
-  return {busy,post};
-}
 
 function Choices({label,items,selected,setSelected}) {
   if (!items.length) return null;
@@ -129,7 +114,7 @@ function DecisionRow({item,project,open}) {
 export function TaskPlanForm({project,work,runAction,close}) {
   const {t} = useLocale();
   const task = project.tasks.find(t=>t.id===work.id);
-  const [assigneeId,setAssignee] = useState(work.assigneeId || task?.assigneeId || '');
+  const [assigneeId,setAssignee] = useState((work.planRevision||work.handoffs?.length?work.assigneeId:task?.assigneeId) || '');
   const {post,busy} = usePost(runAction,'task-plan');
   return <form className="dialog-form" onSubmit={async e=>{
     e.preventDefault();
@@ -144,7 +129,7 @@ export function TaskPlanForm({project,work,runAction,close}) {
   </form>;
 }
 
-export function TaskCollaboration({project,work,open,me}) {
+export function TaskCollaboration({project,work,open,me,enterRoom}) {
   const {t} = useLocale();
   if (!work) return null;
   const decisions = project.team?.decisions.filter(d=>d.taskIds.includes(work.id)) || [];
@@ -152,7 +137,7 @@ export function TaskCollaboration({project,work,open,me}) {
     {!work.accepted && work.publishedBy===me.id && <button className="button" onClick={()=>open({type:'task-plan',id:work.id})}>{t('Assign & schedule','安排分工')}</button>}
     {!work.accepted && <button className="button" onClick={()=>open({type:'work-update',id:work.id})}>{t('Post task update','更新任务进展')}</button>}
     <button className="button" onClick={()=>open({type:'propose',taskId:work.id})}><Gavel size={14}/>{t('Propose decision','发起决策')}</button>
-  </div>{decisions.map(item=><DecisionRow key={item.id} {...{item,project,open}}/>)}</section>;
+  </div><HandoffTrail {...{work,project,me,open,enterRoom}}/>{decisions.map(item=><DecisionRow key={item.id} {...{item,project,open}}/>)}</section>;
 }
 
 export function DecisionRegister({project,open}) {
@@ -216,8 +201,10 @@ export function NeedsYou({project,me,open,enterRoom}) {
   const {t} = useLocale();
   const decisions = project.team?.decisions.filter(d=>d.state==='open' && d.ownerId===me.id) || [];
   const blockers = project.sharedWork.flatMap(w=>w.accepted ? [] : (w.activeReports || []).filter(r=>r.kind==='blocked' && r.mentionIds.includes(me.id)).map(r=>({work:w,report:r})));
-  if (!decisions.length && !blockers.length) return null;
+  const offers=project.sharedWork.filter(w=>w.pendingHandoff?.to===me.id && !w.accepted);
+  if (!decisions.length && !blockers.length && !offers.length) return null;
   return <section className="needs-you"><h3>{t('Needs you','需要你处理')}</h3>
+    {offers.map(w=><button key={w.id} onClick={()=>open({type:'handoff',id:w.id})}><span>{t('Handoff','待接手')}</span><strong>{w.title}</strong><small>{w.pendingHandoff.next}</small><ArrowUpRight size={13}/></button>)}
     {blockers.map(({work,report})=><button key={report.messageId} onClick={()=>enterRoom(report.messageId)}><span>{teamLabel('blocked',t)}</span><strong>{work.title}</strong><small>{report.text}</small><ArrowUpRight size={13}/></button>)}
     {decisions.map(d=><button key={d.id} onClick={()=>open({type:'decision',id:d.id})}><span>{teamLabel('open',t)}</span><strong>{d.title}</strong><ArrowUpRight size={13}/></button>)}</section>;
 }

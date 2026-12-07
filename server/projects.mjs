@@ -19,15 +19,19 @@ function bridgeFor(state, project, actorId, bridgeId) {
 
 function publicProject(state, project, actorId, peerStatus, gitOnline, localRequest) {
   const room = state.peerRooms?.[project.id];
-  const team = teamSnapshot(project,actorId,state.teamRead?.[project.id]?.[actorId] || []);
+  const work = sharedWork(project);
+  const team = teamSnapshot(project,actorId,state.teamRead?.[project.id]?.[actorId] || [],work);
+  const validTransfers = new Set(team.updates.filter(u=>['offered','passed','taken'].includes(u.kind)).map(u=>u.id));
+  const plans = new Map(work.filter(w=>w.planRevision||w.handoffs.length).map(w=>[w.id,w]));
   const visibleDecisions = new Set(team.updates.filter(u=>u.decisionId).map(u=>u.id));
   return {
     ...project,
-    sharedWork: sharedWork(project),
+    sharedWork: work,
+    tasks:project.tasks.map(task=>plans.has(task.id)?{...task,assigneeId:plans.get(task.id).assigneeId??null}:task),
     team,
     peerRoom: room ? { paused: !!room.paused, connected: peerStatus.count,
       ...(localRequest && project.ownerId === actorId ? { discoveryAddress:room.discoveryAddress ?? null } : {}) } : null,
-    roomMessages: (project.roomMessages || []).filter(m=>!m.decision || visibleDecisions.has(m.id)).sort((a, b) => a.at.localeCompare(b.at)),
+    roomMessages: (project.roomMessages || []).filter(m=>(!m.decision || visibleDecisions.has(m.id)) && (!m.taskHandoff || validTransfers.has(m.id))).sort((a, b) => a.at.localeCompare(b.at)),
     members: project.members.map(member => {
       if (member.peer) return { ...member, online: peerStatus.devices.has(member.peer) && (member.kind === 'human' || !!member.online) };
       if (member.kind === 'human') return { ...publicPerson(state.people[member.id]), kind: 'human' };
@@ -91,7 +95,7 @@ export function handleProjects({ req, route, body, store, person, localRequest =
   requireThat(req.method === 'POST', 404, '找不到这个入口');
   return store.write(state => {
     const project = projectAccess(state, projectId, actorId);
-    if (action === 'decisions' || action === 'team-updates' || action === 'task-plan') return postTeamUpdate(project,actorId,action,body);
+    if (action === 'decisions' || action === 'handoffs' || action === 'team-updates' || action === 'task-plan') return postTeamUpdate(project,actorId,action,body);
     if (action === 'team-read') {
       requireThat(Array.isArray(body.ids) && body.ids.length <= 500,400,'Invalid update receipt');
       const visible = new Set(teamSnapshot(project,actorId).updates.map(u=>u.id));
@@ -123,7 +127,7 @@ export function handleProjects({ req, route, body, store, person, localRequest =
     if (action === 'tasks' && itemId) {
       const task = taskOf(project, itemId);
       if (typeof body.claim === 'boolean') {
-        requireThat(!sharedWork(project).some(w=>w.id===task.id && w.planRevision),409,'Use the shared task plan to change the assignee');
+        requireThat(!sharedWork(project).some(w=>w.id===task.id && (w.planRevision || w.handoffs.length)),409,'Use the shared task plan to change the assignee');
         requireThat(task.status === 'open', 409, '请先重新打开已验收的任务');
         requireThat(!task.assigneeId || task.assigneeId === actorId, 409, '这项任务已有负责人');
         if (body.claim && !task.assigneeId) {

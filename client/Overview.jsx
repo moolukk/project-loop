@@ -35,13 +35,15 @@ function TaskQueue({ project, me, open, selectTask, who }) {
   const [query, setQuery] = useState('');
   const term = query.trim().toLocaleLowerCase();
   const rows = workbenchTasks(project).map((task, index) => ({task, index, phase: taskPhase(project,task)}));
+  const offers=new Set(project.sharedWork.filter(w=>w.pendingHandoff?.to===me.id).map(w=>w.id));
   const visible = rows.filter(({task, index, phase}) => {
-    const matchesFilter = filter === 'all' || (filter === 'mine' ? task.assigneeId === me.id : filter === 'blocked' ? phase === '受阻' : phase === '待验收');
+    const matchesFilter = filter === 'all' || (filter === 'offers' ? offers.has(task.id) : filter === 'mine' ? task.assigneeId === me.id : filter === 'blocked' ? phase === '受阻' : phase === '待验收');
     const searchable = [index < project.tasks.length && taskNumber(index), task.title, task.assigneeId && who(task.assigneeId)].filter(Boolean);
     return matchesFilter && searchable.some(value => value.toLocaleLowerCase().includes(term));
   });
   const deliveries = project.artifacts.filter(item => item.purpose !== 'reference').toReversed();
   const filters = [['all', t('All tasks','全部')], ['mine', t('Assigned to me','我负责')], ['review', t('In review','待验收')]];
+  if(offers.size || filter==='offers')filters.push(['offers',t('Offered to me','等我接手')]);
   if (filter === 'blocked' || rows.some(row => row.phase === '受阻')) filters.push(['blocked', t('Blocked','受阻')]);
   return <>
     <div className="queue-controls">
