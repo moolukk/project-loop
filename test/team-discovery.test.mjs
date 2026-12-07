@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { randomInt, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -25,7 +25,9 @@ async function until(read) {
 async function device(t, directory, bootstrap, port) {
   const origin = 'http://127.0.0.1:' + port;
   const store = join(directory, randomUUID()+'.json');
-  const child = spawn(process.execPath, ['server/index.mjs'], {
+  const alias = join(directory, 'checkout-'+randomUUID());
+  await symlink(root,alias,process.platform==='win32'?'junction':'dir');
+  const child = spawn(process.execPath, [join(alias,'server/index.mjs')], {
     cwd:root, env:{...process.env, PORT:String(port), LOOP_HOST:'127.0.0.1', LOOP_ORIGIN:origin,
       LOOP_LOCAL_GITHUB:'0', LOOP_DEMO:'1', GITHUB_CLIENT_ID:'', GITHUB_CLIENT_SECRET:'', LOOP_STORE:store, LOOP_PEER_BOOTSTRAP:bootstrap},
     stdio:'ignore',

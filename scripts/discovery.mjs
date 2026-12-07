@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -28,7 +29,7 @@ export async function startDiscovery(host, port = 49751) {
   } catch (error) { await close(); throw error; }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+if (import.meta.main ?? (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)) {
   try {
     const { values } = parseArgs({ options:{ host:{type:'string'}, port:{type:'string'} } });
     if (!values.host) {
