@@ -99,7 +99,7 @@ export function DecisionDetail({item,project,me,runAction,goTask,goRoom,copyLink
       {item.taskIds.map(id => {const task = project.sharedWork.find(w=>w.id === id); return task && <button key={id} className="source-ref" onClick={()=>goTask(id)}>{task.title}<ArrowUpRight size={13}/></button>;})}
     </div>
     {!!item.history.length && <section><h4>{t('Discussion and decisions','讨论与决定记录')}</h4><ol className="decision-history">{item.history.map(h=>
-      <li key={h.id}><div className="team-meta"><strong>{nameOf(project,h.actorId)}</strong><span>{teamLabel(h.kind,t)}</span><time>{formatTime(h.at,locale)}</time></div><p>{h.text}</p></li>)}</ol></section>}
+      <li key={h.id}><div className="team-meta"><strong>{nameOf(project,h.actorId)}</strong><span>{teamLabel(h.kind,t)}</span><time>{formatTime(h.at,locale)}</time><button className="source-ref" type="button" aria-label={t('Open this room message','回到这句群消息')} title={t('Open this room message','回到这句群消息')} onClick={()=>goRoom(h.id)}><ArrowUpRight size={14} aria-hidden="true"/></button></div><p>{h.text}</p></li>)}</ol></section>}
     <DecisionResponse key={item.revision} {...{item,me,runAction}}/>
   </div>;
 }

@@ -55,6 +55,7 @@ try {
   await agentButton.click();
   await settings.getByText('IDE progress reports',{exact:true}).click();
   await selectOption(settings.getByLabel('Reporting scope'), {label:title});
+  await settings.getByLabel('Discuss decisions for this task').check();
   await button(settings,'Enable reporting').click();
   const keyField = settings.getByLabel('Reporting key',{exact:true});
   assert.equal(await keyField.getAttribute('type'),'password');
@@ -76,6 +77,7 @@ try {
   await studio.worker(oldKey,'report/context',{},401);
   const context = await studio.worker(key,'report/context');
   assert.deepEqual(context.tasks.map(task => task.title),[title]);
+  assert.deepEqual(context.discussions,[]);
   assert.ok(!JSON.stringify(context).includes('install-reporter.mjs'));
   assert.ok(!JSON.stringify(await bob.json(base)).includes('install-reporter.mjs'));
   const teammate = context.teammates.find(person => person.name === 'Chris');

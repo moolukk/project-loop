@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import test from 'node:test';
+import {harness,projectFixture} from './harness.mjs';
+import {projectDecisions} from '../server/team-work.mjs';
+
+test('a scoped session reads the source and contributes its own words across decision rounds',async t=>{
+  const hub=await harness();t.after(()=>hub.close());
+  const {base,owner,teammate,task,person}=await projectFixture(hub);
+  const bridge=await owner.json(base+'/bridges',{name:'Inspector',provider:'codex'}),threadId=randomUUID();
+  await hub.worker(bridge.token,'heartbeat',{provider:'codex',candidates:[{id:threadId,title:'Rehearsal'}]});
+  const agent=await owner.json(base+'/agents',{name:'Iris',bridgeId:bridge.id,threadId});
+  const grant=(body,status=200)=>owner.json(base+'/reporters/'+agent.id,body,status);
+  await grant({enabled:true,allowDiscussion:true},400);
+  await owner.json(base+'/share-task/'+task.id,{});
+  const {token:prior}=await grant({enabled:true,taskId:task.id});
+  const original='The rehearsal room has one wired input.';
+  await teammate.json(base+'/room',{text:original,clientId:randomUUID()});
+  const sourceId=(await owner.json(base)).roomMessages.find(m=>m.text===original).id;
+  const propose=taskIds=>owner.json(base+'/decisions',{kind:'propose',title:'How shall we run the demo?',scope:'Saturday',ownerId:person.id,text:'Use live input',sourceId,taskIds,requestId:randomUUID()});
+  const item=await propose([task.id]),outside=await propose([]);
+  const watch=token=>hub.worker(token,'report/context',{});
+  assert.ok(!('discussions' in await watch(prior)));
+  await hub.worker(prior,'report/discussion',{decisionId:item.id},403);
+  const {token}=await grant({enabled:true,taskId:task.id,allowDiscussion:true});
+  await hub.worker(prior,'report/context',{},401);
+  assert.deepEqual((await watch(token)).discussions,[{id:item.id,title:'How shall we run the demo?',revision:item.id}]);
+  const read=(params,status=200)=>hub.worker(token,'report/discussion',params,status);
+  const send=(data,status=200)=>hub.worker(token,'report/publish',data,status);
+  await read({decisionId:outside.id},404);
+  const d=await read({decisionId:item.id});assert.equal(d.source.text,original);assert.equal(d.proposal,'Use live input');
+  const body={kind:'decision_reply',text:'I would rehearse offline first. The single wired input is already in use.',decisionId:item.id,revision:item.id,eventId:randomUUID()};
+  await send({...body,decisionId:outside.id},404);await send({...body,revision:randomUUID()},409);
+  const receipt=await send(body);assert.deepEqual(await send(body),receipt);await send({...body,text:'changed'},409);
+  for(let i=0;i<12;i++)await teammate.json(base+'/decisions',{kind:'comment',decisionId:item.id,revision:item.id,text:'Observation '+i,requestId:randomUUID()});
+  const first=await read({decisionId:item.id});assert.equal(first.views.length,12);assert.ok(first.after);
+  const last=await read({decisionId:item.id,after:first.after});assert.equal(last.views.length,1);assert.equal(last.after,null);
+  const view=[...first.views,...last.views].find(v=>v.id===receipt.messageId);assert.equal(view.text,body.text);assert.equal(view.author,'Iris');
+  const snapshot=await teammate.json(base),record=snapshot.team.decisions.find(d=>d.id===item.id);
+  assert.equal(record.state,'open');assert.equal(record.history.find(h=>h.id===receipt.messageId).actorId,agent.id);
+  assert.equal(snapshot.roomMessages.find(m=>m.id===receipt.messageId).replyTo,item.id);assert.equal(snapshot.team.updates.find(u=>u.id===receipt.messageId).decisionId,item.id);
+  const close=await owner.json(base+'/decisions',{kind:'confirm',revision:item.id,decisionId:item.id,requestId:randomUUID(),text:'Take the recording.'});
+  assert.deepEqual((await watch(token)).discussions,[]);assert.equal((await read({decisionId:item.id})).state,'confirmed');
+  await send({...body,eventId:randomUUID()},409);assert.deepEqual(await send(body),receipt);
+  const reopened=await owner.json(base+'/decisions',{kind:'reopen',revision:close.id,decisionId:item.id,requestId:randomUUID(),text:'A second computer is available.'});
+  await send({...body,eventId:randomUUID()},409);await send({...body,revision:reopened.id,eventId:randomUUID(),text:'I will retest with both computers.'});
+  await grant({enabled:false});await read({decisionId:item.id},401);
+});
+
+test('a plain room reply remains an attributed opinion when it reaches a peer before the proposal',()=>{
+  const proposal={id:'p',actorId:'a',at:'2026-01-01',text:'Which option?',decision:{kind:'propose',ownerId:'a',title:'Setup',taskIds:[]}};
+  const reply={id:'r',actorId:'b',at:'2026-01-02',text:'Keep a local copy.',replyTo:'p'};
+  const project={members:[{id:'a',kind:'human'},{id:'b',kind:'agent'}],roomMessages:[reply,proposal]};
+  const {items,linkedReplies}=projectDecisions(project);assert.equal(items[0].state,'open');assert.equal(items[0].history[0].text,reply.text);assert.equal(linkedReplies.get('r'),'p');
+});

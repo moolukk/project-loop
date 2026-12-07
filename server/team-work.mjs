@@ -31,6 +31,7 @@ export function projectDecisions(project) {
   const messages = project.roomMessages || [];
   const proposals = new Map();
   const acceptedEvents = new Set();
+  const linkedReplies = new Map();
   for (const m of messages) {
     const d = m.decision;
     if (d?.kind !== 'propose' || memberOf(project,d.ownerId)?.kind !== 'human') continue;
@@ -57,6 +58,16 @@ export function projectDecisions(project) {
 
   for (const m of messages) {
     const d = m.decision;
+    if (!d && m.replyTo && !m.targetId && memberOf(project,m.actorId)?.kind === 'agent') {
+      const decisionId = revisionsByDecision.get(m.replyTo);
+      const item = proposals.get(decisionId);
+      if (item) {
+        item.history.push({id:m.id,actorId:m.actorId,at:m.at,kind:'comment',text:m.text,revision:m.replyTo});
+        linkedReplies.set(m.id,decisionId);
+        acceptedEvents.add(m.id);
+      }
+      continue;
+    }
     if (!d || d.kind === 'propose') continue;
     const item = proposals.get(d.decisionId);
     if (!item) continue;
@@ -68,12 +79,12 @@ export function projectDecisions(project) {
       Number(!feedback.includes(a.kind))-Number(!feedback.includes(b.kind)) ||
       a.at.localeCompare(b.at) || a.id.slice(-36).localeCompare(b.id.slice(-36)));
   }
-  return {items:[...proposals.values()], acceptedEvents};
+  return {items:[...proposals.values()], acceptedEvents, linkedReplies};
 }
 
 export function teamSnapshot(project, actorId, readIds = [], work = sharedWork(project)) {
   const read = new Set(readIds);
-  const {items, acceptedEvents} = projectDecisions(project);
+  const {items, acceptedEvents, linkedReplies} = projectDecisions(project);
   const handoffEvents = new Map();
   for(const w of work)for(const h of w.handoffs){
     handoffEvents.set(h.id,{kind:'offered',taskId:w.id,to:h.to});
@@ -84,9 +95,9 @@ export function teamSnapshot(project, actorId, readIds = [], work = sharedWork(p
     const report = m.report || m.humanUpdate;
     const transfer=handoffEvents.get(m.id);
     const kind = m.taskHandoff ? transfer?.kind : m.decision ? (acceptedEvents.has(m.id) && m.decision.kind) :
-      report?.kind || (m.taskPlan ? 'scheduled' : m.taskReview ? (m.taskReview.accepted ? 'accepted' : 'reopened') : m.taskShare && 'shared');
+      (linkedReplies.has(m.id) && 'comment') || report?.kind || (m.taskPlan ? 'scheduled' : m.taskReview ? (m.taskReview.accepted ? 'accepted' : 'reopened') : m.taskShare && 'shared');
     if (!kind) continue;
-    const decisionId = m.decision && (m.decision.decisionId || m.id);
+    const decisionId = m.decision ? (m.decision.decisionId || m.id) : linkedReplies.get(m.id);
     updates.push({id:m.id, unread:m.actorId !== actorId && !read.has(m.id), kind, actorId:m.actorId, at:m.at, text:m.text,
       decisionId, due:m.taskPlan?.due, taskId:transfer?.taskId || report?.taskId || m.taskShare?.taskId || m.taskReview?.taskId || m.taskPlan?.taskId,
       mentionIds:transfer ? [transfer.to] : report?.mentionIds || (m.taskPlan?.assigneeId ? [m.taskPlan.assigneeId] : [])});

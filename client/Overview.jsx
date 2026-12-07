@@ -62,7 +62,7 @@ function TaskQueue({ project, me, open, selectTask, who }) {
           <span className="queue-id">{index < project.tasks.length ? taskNumber(index) : <Share2 size={13} aria-label={t('Shared task','共享任务')}/>}</span><strong>{task.title}{plan?.due && <small className="queue-wait">{t('Due','截止')} {plan.due}</small>}{phase === '受阻' && <small className="queue-wait">{taskWait(project.sharedWork.find(w=>w.id===task.id),project,t)}</small>}</strong>
           <span className="queue-owner" id={task.id + '-owner'}>{plan?.pendingHandoff?<span className="queue-transfer" title={who(plan.pendingHandoff.from)+' → '+who(plan.pendingHandoff.to)}><TransferIdentity project={project} id={plan.pendingHandoff.from}/><span aria-hidden="true">→</span><TransferIdentity project={project} id={plan.pendingHandoff.to}/></span>:task.assigneeId ? who(task.assigneeId) : t('Unassigned','未分配')}</span>
           <span className="task-phase" data-phase={phase} id={task.id + '-phase'}><Icon size={13}/>{phaseText(phase,t)}</span></button></li>;
-      })}</ul></div> : <p className="desk-placeholder">{rows.length ? t('No matching tasks.','没有匹配的任务。') : null}</p>}
+      })}</ul></div> : rows.length ? <p className="desk-placeholder">{t('No matching tasks.','没有匹配的任务。')}</p> : null}
     {deliveries.length > 0 && <section className="desk-deliveries">
       <h3><FileText size={16}/>{t('Deliverables','交付物')}<small>{deliveries.length}</small></h3>
       <ul>{deliveries.map(item => {

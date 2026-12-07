@@ -119,6 +119,45 @@ async function verifyHandoffChain({base,agents,helper}){
   assert.ok(arrived.handoffs.every(row=>row.sourceId===sourceId));assert.equal(arrived.assigneeId,arrived.handoffs.at(-1).to);
   console.log('Two real resumed sessions each took ownership using the original venue input; Codex passed to Antigravity and Antigravity to Morgan. Both workbenches received all three receipts.');
 }
+async function verifyDiscussion({base,agents,helper}) {
+  const {id:taskId}=await peer.json(base+'/tasks',{title:'Rehearse the projector input',brief:'Choose a setup for the venue'});
+  await peer.json(base+'/share-task/'+taskId,{});
+  const local=await waitFor(async()=>(await owner.json(base)).sharedWork.find(w=>w.title==='Rehearse the projector input'));
+  const reference='PORT-'+randomUUID().slice(0,8);
+  const sourceText='Venue sheet '+reference+': the projector has one wired input.';
+  await peer.json(base+'/room',{clientId:randomUUID(),text:sourceText});
+  const source=(await peer.json(base)).roomMessages.find(m=>m.text===sourceText);
+  const draft=await peer.json(base+'/decisions',{kind:'propose',title:'Use the live feed for the whole demo?',text:'Show a live feed throughout the presentation.',scope:'Saturday',taskIds:[taskId],ownerId:helper.id,sourceId:source.id,requestId:randomUUID()});
+  for(const {agent,provider} of agents){
+    const {token}=await owner.json(base+'/reporters/'+agent.id,{enabled:true,taskId:local.id,allowDiscussion:true});
+    await saveProfile(provider,home.origin,token,profileDir);
+  }
+  const decision=async()=>(await peer.json(base)).team.decisions.find(d=>d.id===draft.id);
+  const first=agents.find(a=>a.provider==='codex'),second=agents.find(a=>a.provider==='antigravity');
+  await locally(first.provider,first.workspace,'Review the open proposal for your assigned task. Your rehearsal measurement is two dropouts in five minutes. Read its original venue sheet and post your own assessment to the actual discussion with decision_reply. Include the exact venue sheet identifier, your measurement, and what you recommend.');
+  await waitFor(async()=>(await decision()).history.some(h=>h.actorId.endsWith('.'+first.agent.id) && h.text.includes(reference)));
+  await locally(second.provider,second.workspace,'Review the same open projector decision from your existing session. Use project_context to read the original and the prior teammate opinion. Your separate observation is that the spare capture input worked offline. Post your own assessment with decision_reply, quoting the exact venue sheet identifier and naming the other contributor whose observation you considered.');
+  await waitFor(async()=>(await decision()).history.some(h=>h.actorId.endsWith('.'+second.agent.id) && h.text.includes(reference) && /Codex/i.test(h.text)));
+  const open=await decision();assert.equal(open.state,'open');assert.equal(open.ownerId,helper.id);
+  if(process.env.LOOP_DISCUSSION_SCREENSHOT){
+    const {chromium}=await import('playwright-core'),browser=await chromium.launch({channel:'chrome'});
+    try{
+      const c=await browser.newContext({viewport:{width:1160,height:840}});
+      await c.addCookies([...peer.cookies].map(([name,value])=>({name,value,url:away.origin})));
+      const page=await c.newPage();await page.goto(away.origin+'/?project='+base.split('/').at(-1)+'&decision='+open.id);
+      const thread=page.locator('.decision-history'),target=thread.locator('li').filter({hasText:open.history.at(-1).text});
+      await target.waitFor();await page.screenshot({path:process.env.LOOP_DISCUSSION_SCREENSHOT});
+      await target.getByRole('button',{name:'Open this room message'}).click();
+      await page.locator('article[data-linked=true]').getByText(open.history.at(-1).text,{exact:true}).waitFor();
+    }finally{await browser.close();}
+  }
+  await peer.json(base+'/decisions',{kind:'confirm',requestId:randomUUID(),decisionId:open.id,revision:open.revision,text:'Use the recording for Saturday and keep both rehearsal observations.'});
+  await waitFor(async()=>{const d=(await owner.json(base)).team.decisions.find(d=>d.title===open.title);return d?.state==='confirmed' && d.history.filter(h=>h.kind==='comment').length>=2;});
+  const messages=(await peer.json(base)).roomMessages;
+  for(const h of open.history.filter(h=>h.kind==='comment'))assert.equal(messages.find(m=>m.id===h.id).text,h.text);
+  console.log('Two resumed real IDE sessions posted their own views to the same decision. The second read the first, both cited the original venue sheet, and Morgan confirmed on the other workbench.');
+}
+
 try {
   await owner.demo('Riley');
   const helper = await peer.demo('Morgan');
@@ -164,7 +203,8 @@ try {
     agents.push({provider,name,agent,workspace,sessionId,taskId,sharedId:shared.id});
   }
   if(process.argv.includes('--handoffs'))await verifyHandoffChain({base,agents,helper});
-  const results = await Promise.allSettled((process.argv.includes('--handoffs')?[]:agents).map(async ({provider,name,workspace,sessionId,agent,taskId,sharedId}) => {
+  if(process.argv.includes('--discussion'))await verifyDiscussion({base,agents,helper});
+  const results = await Promise.allSettled((process.argv.includes('--handoffs')||process.argv.includes('--discussion')?[]:agents).map(async ({provider,name,workspace,sessionId,agent,taskId,sharedId}) => {
     if (process.argv.includes('--decisions')) {
       await locally(provider,workspace,'For the shared release rehearsal, propose using recorded input for the Saturday demo. Read project_context and use report_progress with kind proposal, a short title and reason, scope Saturday demo, and human decision owner Morgan. Submit the proposal now. Morgan will make the final decision.');
       const proposal = await waitFor(async()=>(await peer.json(base)).team.decisions.find(d=>d.authorId.endsWith('.'+agent.id)));

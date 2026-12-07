@@ -37,9 +37,9 @@ export function reporterSettings({req, store, projectId, origin, agentId, ownerI
     const grants = state.ideReporters;
     const existing = grants?.[agent.id];
     const current = existing?.sessionId === agent.threadId && existing.projectId === projectId ? existing : null;
-    if (!mutate) return {enabled: !!current, taskId: current?.taskId ?? null,...(current?.allowHandoff?{allowHandoff:true}:{})};
+    if (!mutate) return {enabled: !!current, taskId: current?.taskId ?? null,...(current?.allowHandoff?{allowHandoff:true}:{}),...(current?.allowDiscussion?{allowDiscussion:true}:{})};
     requireThat(typeof body.enabled === 'boolean', 400, 'Choose whether to enable reporting.');
-    checkFields(body, body.enabled ? ['enabled','taskId','allowHandoff'] : ['enabled']);
+    checkFields(body, body.enabled ? ['enabled','taskId','allowHandoff','allowDiscussion'] : ['enabled']);
     if (!body.enabled) {
       if (grants) delete grants[agent.id];
       return {enabled:false, taskId:null};
@@ -47,6 +47,8 @@ export function reporterSettings({req, store, projectId, origin, agentId, ownerI
     const taskId = body.taskId ?? null;
     requireThat(body.allowHandoff==null||typeof body.allowHandoff==='boolean',400,'Invalid handoff permission');
     requireThat(!body.allowHandoff||taskId,400,'Choose a shared task for handoffs');
+    requireThat(body.allowDiscussion==null||typeof body.allowDiscussion==='boolean',400,'Invalid discussion permission');
+    requireThat(!body.allowDiscussion||taskId,400,'Choose a shared task for discussions');
     if (taskId !== null) {
       const task = sharedWork(project).find(item => item.id === taskId);
       requireThat(task, 400, 'Choose a task shared with this project room.');
@@ -54,9 +56,9 @@ export function reporterSettings({req, store, projectId, origin, agentId, ownerI
     }
     const token = secret();
     (state.ideReporters ??= {})[agent.id] = {agentId:agent.id, projectId, ownerId, taskId,
-      sessionId:agent.threadId,allowHandoff:body.allowHandoff===true,keyHash:hash(token)};
+      sessionId:agent.threadId,allowHandoff:body.allowHandoff===true,allowDiscussion:body.allowDiscussion===true,keyHash:hash(token)};
     const installerInvocation = `node ${shellArgument(installerPath)} --workspace . --profile ${shellArgument(agent.id)} --origin ${shellArgument(origin)}`;
-    return {enabled:true, taskId, ...(body.allowHandoff?{allowHandoff:true}:{}), token, provider:agent.provider || 'codex', sessionId:agent.threadId, installerInvocation};
+    return {enabled:true, taskId, ...(body.allowHandoff?{allowHandoff:true}:{}), ...(body.allowDiscussion?{allowDiscussion:true}:{}), token, provider:agent.provider || 'codex', sessionId:agent.threadId, installerInvocation};
   });
 }
 
@@ -78,13 +80,44 @@ export function shareReview(project, actorId, task) {
       ...(task.status === 'done' ? {} : {resumeOwner:sharedWork(project).find(w=>w.id===task.id)?.assigneeId ?? null})}});
 }
 
+function discussionPage(project, state, item, afterId) {
+  const lastIndex = afterId == null ? -1 : item.history.findIndex(view => view.id === afterId);
+  requireThat(afterId == null || lastIndex >= 0, 400, 'Unknown discussion position.');
+  const pageSize = 12;
+  const views = item.history.slice(lastIndex + 1, lastIndex + 1 + pageSize);
+  const authorName = id => state.people[id]?.name || memberOf(project,id)?.name || '—';
+  const source = project.roomMessages.find(message => message.id === item.sourceId);
+  return {
+    id:item.id, revision:item.revision, state:item.state, title:item.title, scope:item.scope, proposal:item.proposal,
+    author:authorName(item.authorId), owner:authorName(item.ownerId),
+    source:source ? {author:authorName(source.actorId),text:source.text} : null,
+    views:views.map(view => ({id:view.id,author:authorName(view.actorId),kind:view.kind,text:view.text})),
+    after:lastIndex + 1 + views.length < item.history.length ? views.at(-1).id : null,
+  };
+}
+
+function replyToDecision(project, agent, item, body) {
+  requireThat(typeof body.eventId === 'string' && uuid.test(body.eventId), 400, 'A stable event UUID is required.');
+  const text = field(body.text,2000,'Reply');
+  const previous = project.roomMessages.find(message => !message.peer && message.actorId === agent.id && message.clientId === body.eventId);
+  if (previous) {
+    requireThat(previous.replyTo === body.revision && previous.text === text && item.history.some(view=>view.id===previous.id), 409, 'Request ID already used');
+    return {messageId:previous.id};
+  }
+  requireThat(item.state === 'open' && item.revision === body.revision, 409, 'Decision changed. Review the current version.');
+  const reply = {id:id(),actorId:agent.id,at:now(),text,clientId:body.eventId,replyTo:item.revision};
+  project.roomMessages.push(reply);
+  return {messageId:reply.id};
+}
+
 export function handleIdeReport({req, path, body, store}) {
   const context = path === '/worker/report/context';
-  requireThat(req.method === 'POST' && (context || path === '/worker/report/publish'), 404, 'Unknown reporting operation.');
+  const discussion = path === '/worker/report/discussion';
+  requireThat(req.method === 'POST' && (context || discussion || path === '/worker/report/publish'), 404, 'Unknown reporting operation.');
   const token = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
   requireThat(token, 401, 'A reporter credential is required.');
   const digest = hash(token);
-  return store[context ? 'read' : 'write'](state => {
+  return store[context || discussion ? 'read' : 'write'](state => {
     const grant = Object.values(state.ideReporters || {}).find(row => row.keyHash === digest);
     requireThat(grant, 401, 'Reporting permission has been revoked or rotated.');
     const project = projectAccess(state, grant.projectId, grant.ownerId);
@@ -92,6 +125,15 @@ export function handleIdeReport({req, path, body, store}) {
     requireThat(agent.threadId === grant.sessionId, 403, 'The paired agent session has changed.');
     const task = grant.taskId && sharedWork(project).find(item => item.id === grant.taskId);
     const humans = project.members.filter(member => member.kind === 'human' && !member.example && !member.disabled);
+    const mayDiscuss = !!(grant.allowDiscussion && task && !task.accepted);
+    const taskDecisions = () => task ? projectDecisions(project).items.filter(d=>d.taskIds.includes(task.id)) : [];
+    if (discussion || (!context && body.kind === 'decision_reply')) {
+      requireThat(mayDiscuss,403,'Decision discussion is not enabled for this task.');
+      checkFields(body, discussion ? ['decisionId','after'] : ['decisionId','eventId','kind','revision','text']);
+      const item=taskDecisions().find(d=>d.id===body.decisionId);
+      requireThat(item,404,'Decision not found for this task.');
+      return discussion ? discussionPage(project,state,item,body.after) : replyToDecision(project,agent,item,body);
+    }
     if (context) {
       checkFields(body, []);
       const pending=task?.pendingHandoff,canWithdraw=pending?.from===agent.id,canOffer=task?.assigneeId===agent.id&&!pending;
@@ -102,9 +144,10 @@ export function handleIdeReport({req, path, body, store}) {
           from:pending.from,done:pending.done,next:pending.next,
           source:pending.sourceId?(project.roomMessages.find(m=>m.id===pending.sourceId)?.text||'').slice(0,1500):null})
       }:null;
-      return {...(handoff?{handoff}:{}),project:{id:project.id, name:project.name}, agent:{id:agent.id, name:agent.name, provider:agent.provider || 'codex', sessionId:agent.threadId},
-        taskId:grant.taskId, decisions:task ? projectDecisions(project).items.filter(d=>d.state==='confirmed' && d.taskIds.includes(task.id))
-          .map(({title,scope,outcome})=>({title,scope,outcome})) : [], tasks:task ? [{id:task.id, title:task.title, kind:task.kind, accepted:task.accepted}] : [],
+      const decisions=taskDecisions();
+      return {...(handoff?{handoff}:{}),...(mayDiscuss?{discussions:decisions.filter(d=>d.state==='open').map(({id,title,revision})=>({id,title,revision}))}:{}),project:{id:project.id, name:project.name}, agent:{id:agent.id, name:agent.name, provider:agent.provider || 'codex', sessionId:agent.threadId},
+        taskId:grant.taskId, decisions:decisions.filter(d=>d.state==='confirmed')
+          .map(({title,scope,outcome})=>({title,scope,outcome})), tasks:task ? [{id:task.id, title:task.title, kind:task.kind, accepted:task.accepted}] : [],
         teammates:humans.map(m => ({id:m.id, name:state.people[m.id]?.name ?? m.name}))};
     }
     if(['offer_handoff','take_handoff','decline_handoff','withdraw_handoff'].includes(body.kind)){
