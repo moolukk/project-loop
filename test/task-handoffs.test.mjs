@@ -52,3 +52,48 @@ test('handoff chain and original discussion converge when a third machine sees o
     assert.equal(teamSnapshot(p,wire(0,actors[0])).updates.filter(u=>u.kind==='offered').length,2);
   }
 });
+
+test('two scoped IDE profiles take ownership in sequence and return it to a human through their reporting MCP',async t=>{
+  const {mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+  const {Client}=await import('@modelcontextprotocol/sdk/client/index.js'),{StdioClientTransport}=await import('@modelcontextprotocol/sdk/client/stdio.js');
+  const {saveProfile,nativeReporter}=await import('../bridge/reporter-profile.mjs');
+  const h=await harness();t.after(h.close);const dir=await mkdtemp(join(tmpdir(),'handoff-ide-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const {owner,teammate,person,teammatePerson,base,task}=await projectFixture(h);
+  await owner.json(base+'/share-task/'+task.id,{});
+  const agents=[];
+  for(const provider of ['codex','antigravity']){
+    const sessionId=randomUUID(),creator=provider==='codex'?owner:teammate;
+    const bridge=await creator.json(base+'/bridges',{name:provider,provider});
+    await h.worker(bridge.token,'heartbeat',{provider,candidates:[{id:sessionId,title:'Isolated session'}]});
+    const agent=await creator.json(base+'/agents',{bridgeId:bridge.id,threadId:sessionId,name:provider});
+    const url=base+'/reporters/'+agent.id;
+    const old=await creator.json(url,{enabled:true,taskId:task.id});
+    if(provider==='codex'){
+      const w=(await owner.json(base)).sharedWork[0];
+      await owner.json(base+'/handoffs',{kind:'offer',requestId:randomUUID(),taskId:task.id,base:w.handoffBase,revision:w.handoffRevision,to:agent.id,text:'Ready.',next:'Check local frame.'},400);
+      await h.worker(old.token,'report/publish',{kind:'take_handoff',taskId:task.id,eventId:randomUUID(),text:'Ready'},403);
+    }
+    const grant=await creator.json(url,{enabled:true,taskId:task.id,allowHandoff:true});
+    assert.equal((await creator.json(url)).allowHandoff,true);
+    await saveProfile(provider,h.origin,grant.token,dir);
+    const server=nativeReporter(provider,dir),mcp=new Client({name:'isolated-session',version:'1'});
+    await mcp.connect(new StdioClientTransport({command:server.command,args:[...server.args,'--require-session-meta']}));t.after(()=>mcp.close());
+    const sessionKey=provider==='codex'?'threadId':'antigravity.google/conversation_id';
+    const call=async(name,args)=>{const r=await mcp.callTool({name,arguments:args,_meta:{[sessionKey]:sessionId}});assert.ok(!r.isError,r.content[0].text);return JSON.parse(r.content[0].text);};
+    agents.push({id:agent.id,ctx:()=>call('project_context',{}),send:(kind,text,handoff,extra)=>call('report_progress',{kind,text,taskId:task.id,base:handoff.base,revision:handoff.revision,...extra})});
+  }
+  const work=()=>owner.json(base).then(p=>p.sharedWork[0]),w=await work();
+  await owner.json(base+'/handoffs',{kind:'offer',requestId:randomUUID(),taskId:task.id,base:w.handoffBase,revision:w.handoffRevision,to:agents[0].id,text:'Frames are ready.',next:'Check the first viewport.',sourceId:w.shareMessageId});
+  const a=agents[0],b=agents[1],toA=(await a.ctx()).handoff;
+  assert.equal(toA.source,task.title);assert.equal((await b.ctx()).handoff,undefined);
+  await a.send('take_handoff','I have the desktop view.',toA);
+  assert.equal((await work()).assigneeId,a.id);
+  const fromA=(await a.ctx()).handoff;assert.ok(fromA.recipients.some(m=>m.id===b.id));
+  await a.send('offer_handoff','Desktop passed.',fromA,{to:b.id,next:'Review the phone.'});
+  await b.send('take_handoff','Checking the phone.',(await b.ctx()).handoff);
+  await b.send('offer_handoff','The phone layout is ready.',(await b.ctx()).handoff,{to:teammatePerson.id,next:'Approve the result.'});
+  const final=await work();
+  await teammate.json(base+'/handoffs',{kind:'take',requestId:randomUUID(),base:final.handoffBase,revision:final.handoffRevision,taskId:task.id,text:'I will review.'});
+  assert.equal((await work()).assigneeId,teammatePerson.id);
+  assert.deepEqual((await work()).handoffs.map(row=>[row.from,row.to]),[[person.id,a.id],[a.id,b.id],[b.id,teammatePerson.id]]);
+});

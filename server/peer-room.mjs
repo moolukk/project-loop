@@ -1,4 +1,4 @@
-import {handoffData} from './task-handoffs.mjs';
+import {handoffData,handoffTaskFor} from './task-handoffs.mjs';
 import { decisionData, dueDate } from './team-work.mjs';
 import { hash, makeProject, mayWake, memberOf, projectAccess, queueRoomRun, requireThat, secret, field } from './store.mjs';
 import { reportKinds } from './shared-reports.mjs';
@@ -51,7 +51,7 @@ export function localRoster(state, project, device, remote) {
     if (m.kind === 'human') return { id: m.id, kind: 'human', name: state.people[m.id].name };
     const bridge = state.bridges[m.bridgeId];
     return { id: m.id, kind: 'agent', provider: m.provider ?? 'codex', name: m.name, ownerId: m.ownerId, disabled: !!m.disabled,
-      attached: !!m.threadId, online: !!bridge && !bridge.revokedAt && Date.now() - Date.parse(bridge.lastSeen) < 20000 };
+      handoffTaskId:wireId(device,handoffTaskFor(state,project,m)), attached: !!m.threadId, online: !!bridge && !bridge.revokedAt && Date.now() - Date.parse(bridge.lastSeen) < 20000 };
   });
   const agents = new Set(members.filter(m => m.kind === 'agent').map(m => m.id));
   const grants = project.grants.filter(g => agents.has(g.targetId) && g.sourceId.startsWith(remote + '.'))
@@ -69,7 +69,7 @@ export function importRoster(project, device, remote, data) {
       requireThat(uuid.test(row.ownerId), 400, 'Agent 所有者无效');
       const provider = row.provider ?? 'codex';
       requireThat(validProvider(provider), 400, '未知的 Agent 工具');
-      Object.assign(entry, { provider, ownerId: wireId(remote, row.ownerId), disabled: !!row.disabled, attached: !!row.attached, online: !!row.online });
+      Object.assign(entry, { provider, ownerId: wireId(remote, row.ownerId), disabled: !!row.disabled, handoffTaskId:localId(device,row.handoffTaskId), attached: !!row.attached, online: !!row.online });
     }
     members.set(row.id, entry);
   }
@@ -121,7 +121,6 @@ export function importMessage(project, device, remote, data) {
       requireThat(author.kind === 'human' || data.decision.kind === 'propose',400,'Invalid decision author');
       message.decision = decisionData(data.decision, ref => localId(device,ref));
     } else if(data.taskHandoff){
-      requireThat(author.kind==='human',400,'Invalid handoff author');
       message.taskHandoff = handoffData(data.taskHandoff,ref=>localId(device,ref));
     } else if (data.taskPlan) {
       const p = data.taskPlan, taskId = localId(device,p.taskId), shareMessageId = localId(device,p.shareMessageId), revision = localId(device,p.revision);
@@ -130,7 +129,7 @@ export function importMessage(project, device, remote, data) {
       requireThat(share?.actorId===author.id,400,'Invalid task publisher');
       const assigneeId = localId(device,p.assigneeId);
       const assignee = assigneeId && memberOf(project,assigneeId);
-      requireThat(!assigneeId || (assignee ? assignee.kind==='human' : assigneeId.includes('.') && !assigneeId.startsWith(remote+'.')),400,'Invalid assignee');
+      requireThat(!assigneeId || (assignee ? ['human','agent'].includes(assignee.kind) : assigneeId.includes('.') && !assigneeId.startsWith(remote+'.')),400,'Invalid assignee');
       message.taskPlan = {taskId,shareMessageId,revision,assigneeId,due:dueDate(p.due)};
     } else if (data.taskShare) {
       const taskId = localId(device, data.taskShare.taskId);

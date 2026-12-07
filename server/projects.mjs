@@ -1,3 +1,4 @@
+import {handoffTaskFor} from './task-handoffs.mjs';
 import { postTeamUpdate, teamSnapshot } from './team-work.mjs';
 import { shareTask, shareReview } from './ide-reporting.mjs';
 import { sharedWork } from './shared-reports.mjs';
@@ -38,7 +39,7 @@ function publicProject(state, project, actorId, peerStatus, gitOnline, localRequ
       const { threadId, bridgeId, ...visible } = member;
       return {
         ...visible,
-        attached: Boolean(threadId),
+        handoffTaskId:handoffTaskFor(state,project,member), attached: Boolean(threadId),
         online: isOnline(state.bridges[bridgeId]),
       };
     }),
@@ -95,7 +96,7 @@ export function handleProjects({ req, route, body, store, person, localRequest =
   requireThat(req.method === 'POST', 404, '找不到这个入口');
   return store.write(state => {
     const project = projectAccess(state, projectId, actorId);
-    if (action === 'decisions' || action === 'handoffs' || action === 'team-updates' || action === 'task-plan') return postTeamUpdate(project,actorId,action,body);
+    if (action === 'decisions' || action === 'handoffs' || action === 'team-updates' || action === 'task-plan') return postTeamUpdate(project,actorId,action,body,state);
     if (action === 'team-read') {
       requireThat(Array.isArray(body.ids) && body.ids.length <= 500,400,'Invalid update receipt');
       const visible = new Set(teamSnapshot(project,actorId).updates.map(u=>u.id));

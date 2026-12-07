@@ -24,7 +24,7 @@ defaults write org.projectloop.desktop workspaceDirectory "$PWD/.loop"
 
 To continue a browser project with the same identity, open **My account → Create Mac sign-in link** in the local workbench. In the app press **⌘O** and paste the link within two minutes. The link signs you in personally and is single-use. The desktop GitHub button uses the Mac's signed-in `gh` account. Your teammates can install their own copy and pair with the project room code.
 
-A shared task can pass between teammates. Open the task, choose **Offer handoff**, and leave what is done, the next step and an original room message. The recipient can accept or decline. Their reply and the previous owner's note stay together on the task. Disconnected workbenches catch up when the peers reconnect.
+A shared task can pass between people and their connected IDE sessions. To let a session take or offer ownership, its owner selects the shared task under **IDE reporting** and enables task handoffs. The permission is scoped to that session and task. Open the task, choose **Offer handoff**, and leave what is done, the next step and an original room message. The recipient can accept or decline. Their reply and the previous owner's note stay together on the task. Disconnected workbenches catch up when the peers reconnect.
 
 ## Hand off a source line
 

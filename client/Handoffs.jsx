@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {ArrowRight,ArrowUpRight,CornerDownRight,Send} from 'lucide-react';
+import {ArrowRight,ArrowUpRight,CornerDownRight,Code2,Send} from 'lucide-react';
 import {formatTime,useLocale} from './i18n.jsx';
 import {SelectField} from './SelectField.jsx';
 import {usePost} from './team-post.js';
@@ -7,9 +7,14 @@ import './handoffs.css';
 
 const person=(project,id)=>project.members.find(m=>m.id===id)?.name||'—';
 
+export function TransferIdentity({project,id}){
+  const m=project.members.find(m=>m.id===id),name=m?.name||'—';
+  return <span className="transfer-identity" data-kind={m?.kind||'human'}><i aria-hidden="true">{m?.kind==='agent'?<Code2 size={12}/>:Array.from(name)[0]}</i><span>{name}</span></span>;
+}
+
 export function HandoffForm({work,project,me,runAction,close}){
   const {t}=useLocale(), {post,busy}=usePost(runAction,'handoffs');
-  const pending=work.pendingHandoff,peers=project.members.filter(m=>m.kind==='human' && !m.example && m.id!==me.id);
+  const pending=work.pendingHandoff,peers=project.members.filter(m=>(m.kind==='human'||m.handoffTaskId===work.id) && !m.example && !m.disabled && m.id!==me.id);
   const [to,setTo]=useState(peers[0]?.id||''),[sourceId,setSource]=useState(work.reports.at(-1)?.messageId||''),[answer,setAnswer]=useState('take');
   const [revision]=useState(work.handoffRevision),stale=work.accepted||revision!==work.handoffRevision;
   const recent=project.roomMessages.filter(m=>m.text?.trim()).slice().reverse();
@@ -40,15 +45,16 @@ export function HandoffForm({work,project,me,runAction,close}){
 export function HandoffTrail({work,project,me,open,enterRoom}){
   const {t,locale}=useLocale(), list=work.handoffs||[],pending=work.pendingHandoff;
   const [all,setAll]=useState(false);
-  const mayOffer=!work.accepted && !pending && (work.assigneeId||work.publishedBy)===me.id && project.members.some(m=>m.kind==='human'&&!m.example&&m.id!==me.id);
+  const mayOffer=!work.accepted && !pending && (work.assigneeId||work.publishedBy)===me.id && project.members.some(m=>(m.kind==='human'||m.handoffTaskId===work.id)&&!m.example&&!m.disabled&&m.id!==me.id);
   const mayAnswer=!work.accepted && pending?.to===me.id;
   if(!mayOffer&&!list.length)return null;
   const states={offered:t('Awaiting reply','等队友答复'),taken:t('Ownership transferred','已接手'),passed:t('Declined','暂不接手'),expired:t('Plan changed','分工已更新')};
+  if(!list.length)return <button className="button transfer-offer" onClick={()=>open({type:'handoff',id:work.id})}><Send size={14}/>{t('Offer handoff','交接给队友')}</button>;
   return <section className="transfer-trail"><header><h3><Send size={15}/>{t('Handoff','任务交接')}</h3>
     {(mayOffer||mayAnswer)&&<button className="button" onClick={()=>open({type:'handoff',id:work.id})}>{mayAnswer?t('Respond to handoff','回应交接'):t('Offer handoff','交接给队友')}</button>}</header>
     {(all?list:list.slice(-1)).map(h=><article key={h.id} data-state={h.state}>
-      <div className="transfer-who"><strong>{person(project,h.from)}</strong><ArrowRight size={14}/><strong>{person(project,h.to)}</strong><span>{states[h.state]}</span></div>
-      <dl><dt>{t('Done so far','目前进展')}</dt><dd>{h.done}</dd><dt>{t('Up next','交接事项')}</dt><dd>{h.next}</dd>{h.response&&<><dt>{person(project,h.to)}</dt><dd>{h.response}</dd></>}</dl>
+      <div className="transfer-who"><TransferIdentity project={project} id={h.from}/><span className="transfer-arrow" aria-hidden="true"><ArrowRight size={14}/></span><TransferIdentity project={project} id={h.to}/><span className="transfer-state">{states[h.state]}</span></div>
+      <dl><div><dt>{t('Done so far','目前进展')}</dt><dd>{h.done}</dd></div><div><dt>{t('Up next','交接事项')}</dt><dd>{h.next}</dd></div></dl>{h.response&&<blockquote className="transfer-reply"><CornerDownRight size={13}/><span>{h.response}</span></blockquote>}
       <footer><time>{formatTime(h.respondedAt||h.at,locale)}</time><button type="button" onClick={()=>enterRoom(h.sourceId||h.id)}>{h.sourceId?t('Original discussion','原始讨论'):t('Room entry','群内原话')}<ArrowUpRight size={12}/></button></footer>
     </article>)}
     {list.length>1&&<button className="source-ref" onClick={()=>setAll(!all)}>{all?t('Latest handoff','仅看最近一次'):t('Handoff history','查看交接历史')+' ('+list.length+')'}</button>}

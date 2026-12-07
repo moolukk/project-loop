@@ -123,7 +123,7 @@ export function TaskPlanForm({project,work,runAction,close}) {
   }}>
     <strong>{work.title}</strong>
     <label>{t('Assignee','负责人')}<SelectField aria-label={t('Assignee','负责人')} value={assigneeId} onValueChange={setAssignee}>
-      <option value="">{t('Unassigned','未分配')}</option>{people(project).map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</SelectField></label>
+      <option value="">{t('Unassigned','未分配')}</option>{project.members.filter(m=>!m.example&&(m.kind==='human'||m.id===work.assigneeId)).map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</SelectField></label>
     <label>{t('Due date','截止日期')}<input type="date" name="due" defaultValue={work.due || ''}/></label>
     <button className="button primary" disabled={busy}>{t('Share task plan','分享分工')}</button>
   </form>;
@@ -133,7 +133,8 @@ export function TaskCollaboration({project,work,open,me,enterRoom}) {
   const {t} = useLocale();
   if (!work) return null;
   const decisions = project.team?.decisions.filter(d=>d.taskIds.includes(work.id)) || [];
-  return <section className="task-team">{work.planRevision && <p className="team-meta">{t('Assignee','负责人')} · {work.assigneeId ? nameOf(project,work.assigneeId) : t('Unassigned','未分配')}{work.due && ' · '+t('Due','截止')+' '+work.due}</p>}<div className="team-toolbar">
+  const showAssignee = work.planRevision || work.handoffs?.some(h => h.state === 'taken');
+  return <section className="task-team">{showAssignee && <p className="team-meta">{t('Assignee','负责人')} · {work.assigneeId ? nameOf(project,work.assigneeId) : t('Unassigned','未分配')}{work.due && ' · '+t('Due','截止')+' '+work.due}</p>}<div className="team-toolbar">
     {!work.accepted && work.publishedBy===me.id && <button className="button" onClick={()=>open({type:'task-plan',id:work.id})}>{t('Assign & schedule','安排分工')}</button>}
     {!work.accepted && <button className="button" onClick={()=>open({type:'work-update',id:work.id})}>{t('Post task update','更新任务进展')}</button>}
     <button className="button" onClick={()=>open({type:'propose',taskId:work.id})}><Gavel size={14}/>{t('Propose decision','发起决策')}</button>

@@ -74,7 +74,6 @@ export function ProjectIndex({ project, me, open, overview, selectTask, selected
             <small className="explorer-presence" data-live={Boolean(!a.example && a.online)}>{status}</small>
           </button>;
         })}
-        {!agents.length && <p className="explorer-empty">{t('No sessions connected','尚未连接会话')}</p>}
       </Group>
       <Group label={t('People','项目成员')} count={people.length}>
         {people.map(p => <button key={p.id} className="explorer-row" onClick={() => open({type:'member',memberId:p.id})}>

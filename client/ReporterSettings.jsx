@@ -9,6 +9,7 @@ export function ReporterSettings({project, agent}) {
   const {t, locale} = useLocale();
   const [open, setOpen] = useState(false);
   const [grant, setGrant] = useState(null);
+  const [allowHandoff,setHandoff]=useState(false);
   const [taskId, setTaskId] = useState('');
   const [installation, setInstallation] = useState(null);
   const [copied, setCopied] = useState('');
@@ -22,7 +23,7 @@ export function ReporterSettings({project, agent}) {
     setError('');
     setGrant(null);
     api(path).then(data => {
-      if (active) { setGrant(data); setTaskId(data.taskId || ''); }
+      if (active) { setGrant(data);setHandoff(!!data.allowHandoff); setTaskId(data.taskId || ''); }
     }).catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
   }, [open, path]);
@@ -30,8 +31,8 @@ export function ReporterSettings({project, agent}) {
     setPending(true);
     setError('');
     try {
-      const data = await api(path, enabled ? {enabled:true, taskId:taskId || null} : {enabled:false});
-      setGrant({enabled:data.enabled, taskId:data.taskId});
+      const data = await api(path, enabled ? {enabled:true,taskId:taskId||null,...(taskId&&allowHandoff?{allowHandoff:true}:{})} : {enabled:false});
+      setGrant({enabled:data.enabled,taskId:data.taskId,allowHandoff:data.allowHandoff});setHandoff(!!data.allowHandoff);
       setTaskId(data.taskId || '');
       setInstallation(data.enabled ? {token:data.token, command:installerCommand(data.installerInvocation)} : null);
       setCopied('');
@@ -43,7 +44,7 @@ export function ReporterSettings({project, agent}) {
     catch { setError(t('Select the field and copy it manually.','请选中对应内容后手动复制。')); }
   }
   const choices = (project.sharedWork || []).filter(work => !work.accepted || work.id === grant?.taskId);
-  const differentScope = grant?.enabled && (grant.taskId || '') !== taskId;
+  const differentScope = grant?.enabled && ((grant.taskId || '') !== taskId || !!grant.allowHandoff!==(!!taskId&&allowHandoff));
   const grantAction = !grant?.enabled ? t('Enable reporting','允许主动汇报') : differentScope
     ? t('Save scope and replace key','保存范围并替换密钥') : t('Replace reporting key','替换汇报密钥');
   return <details className="subsection report-settings" onToggle={e => setOpen(e.currentTarget.open)}>
@@ -56,6 +57,7 @@ export function ReporterSettings({project, agent}) {
           <option value="">{t('Room updates only','仅群消息')}</option>
           {choices.map(work => <option key={work.id} value={work.id} disabled={work.accepted}>{work.title}</option>)}
         </SelectField></label>
+        {taskId && <label className="checkbox"><input type="checkbox" checked={allowHandoff} onChange={e=>setHandoff(e.target.checked)}/>{t('Allow this session to accept and offer this task','允许这条会话接手与交接此任务')}</label>}
         {grant.enabled && <p className="muted">{t('Replacing the key disconnects the previous installation.','替换密钥后，原有连接需要重新配置。')}</p>}
         <div className="report-controls">
           <button className="button" disabled={pending || choices.some(work => work.id === taskId && work.accepted)} onClick={() => save(true)}>{grantAction}</button>

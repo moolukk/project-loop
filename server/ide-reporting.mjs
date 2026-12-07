@@ -1,3 +1,4 @@
+import {handoffRecipient} from './task-handoffs.mjs';
 import { postTeamUpdate, projectDecisions } from './team-work.mjs';
 import { fileURLToPath } from 'node:url';
 import { field, hash, id, memberOf, now, projectAccess, requireThat, secret, taskOf } from './store.mjs';
@@ -36,14 +37,16 @@ export function reporterSettings({req, store, projectId, origin, agentId, ownerI
     const grants = state.ideReporters;
     const existing = grants?.[agent.id];
     const current = existing?.sessionId === agent.threadId && existing.projectId === projectId ? existing : null;
-    if (!mutate) return {enabled: !!current, taskId: current?.taskId ?? null};
+    if (!mutate) return {enabled: !!current, taskId: current?.taskId ?? null,...(current?.allowHandoff?{allowHandoff:true}:{})};
     requireThat(typeof body.enabled === 'boolean', 400, 'Choose whether to enable reporting.');
-    checkFields(body, body.enabled ? ['enabled','taskId'] : ['enabled']);
+    checkFields(body, body.enabled ? ['enabled','taskId','allowHandoff'] : ['enabled']);
     if (!body.enabled) {
       if (grants) delete grants[agent.id];
       return {enabled:false, taskId:null};
     }
     const taskId = body.taskId ?? null;
+    requireThat(body.allowHandoff==null||typeof body.allowHandoff==='boolean',400,'Invalid handoff permission');
+    requireThat(!body.allowHandoff||taskId,400,'Choose a shared task for handoffs');
     if (taskId !== null) {
       const task = sharedWork(project).find(item => item.id === taskId);
       requireThat(task, 400, 'Choose a task shared with this project room.');
@@ -51,9 +54,9 @@ export function reporterSettings({req, store, projectId, origin, agentId, ownerI
     }
     const token = secret();
     (state.ideReporters ??= {})[agent.id] = {agentId:agent.id, projectId, ownerId, taskId,
-      sessionId:agent.threadId, keyHash:hash(token)};
+      sessionId:agent.threadId,allowHandoff:body.allowHandoff===true,keyHash:hash(token)};
     const installerInvocation = `node ${shellArgument(installerPath)} --workspace . --profile ${shellArgument(agent.id)} --origin ${shellArgument(origin)}`;
-    return {enabled:true, taskId, token, provider:agent.provider || 'codex', sessionId:agent.threadId, installerInvocation};
+    return {enabled:true, taskId, ...(body.allowHandoff?{allowHandoff:true}:{}), token, provider:agent.provider || 'codex', sessionId:agent.threadId, installerInvocation};
   });
 }
 
@@ -91,10 +94,25 @@ export function handleIdeReport({req, path, body, store}) {
     const humans = project.members.filter(member => member.kind === 'human' && !member.example && !member.disabled);
     if (context) {
       checkFields(body, []);
-      return {project:{id:project.id, name:project.name}, agent:{id:agent.id, name:agent.name, provider:agent.provider || 'codex', sessionId:agent.threadId},
+      const pending=task?.pendingHandoff,canOffer=task?.assigneeId===agent.id&&!pending;
+      const handoff=grant.allowHandoff&&task&&!task.accepted&&(pending?.to===agent.id||canOffer)?{
+        base:task.handoffBase,revision:task.handoffRevision,
+        ...(canOffer?{recipients:project.members.filter(m=>m.id!==agent.id&&handoffRecipient(state,project,m,task.id))
+          .map(m=>({id:m.id,name:state.people[m.id]?.name??m.name}))}:{
+          from:pending.from,done:pending.done,next:pending.next,
+          source:pending.sourceId?(project.roomMessages.find(m=>m.id===pending.sourceId)?.text||'').slice(0,1500):null})
+      }:null;
+      return {...(handoff?{handoff}:{}),project:{id:project.id, name:project.name}, agent:{id:agent.id, name:agent.name, provider:agent.provider || 'codex', sessionId:agent.threadId},
         taskId:grant.taskId, decisions:task ? projectDecisions(project).items.filter(d=>d.state==='confirmed' && d.taskIds.includes(task.id))
           .map(({title,scope,outcome})=>({title,scope,outcome})) : [], tasks:task ? [{id:task.id, title:task.title, kind:task.kind, accepted:task.accepted}] : [],
         teammates:humans.map(m => ({id:m.id, name:state.people[m.id]?.name ?? m.name}))};
+    }
+    if(['offer_handoff','take_handoff','decline_handoff'].includes(body.kind)){
+      checkFields(body,['eventId','kind','taskId','text','base','revision','to','next','sourceId']);
+      requireThat(grant.allowHandoff && grant.taskId && body.taskId===grant.taskId,403,'Task handoff permission is required for this session.');
+      const kind={offer_handoff:'offer',take_handoff:'take',decline_handoff:'pass'}[body.kind];
+      const result=postTeamUpdate(project,agent.id,'handoffs',{...body,kind,requestId:body.eventId},state);
+      return {messageId:result.id};
     }
     if (body.kind === 'proposal') {
       checkFields(body,['eventId','kind','text','taskId','title','scope','ownerId']);

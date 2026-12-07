@@ -1,3 +1,4 @@
+import {TransferIdentity} from './Handoffs.jsx';
 import { DecisionRegister, NeedsYou, TeamInbox, taskWait } from './TeamWork.jsx';
 import React, { useState } from 'react';
 import { ArrowUpRight, Check, Circle, CircleAlert, CircleDashed, CircleDot, Clock3, FileText, GitPullRequest, ListChecks, MessageSquare, Plug, Plus, ScrollText, Search, Share2, FolderOpen, Gavel, BellDot } from 'lucide-react';
@@ -59,18 +60,18 @@ function TaskQueue({ project, me, open, selectTask, who }) {
         const plan = project.sharedWork.find(w=>w.id===task.id);
         return <li key={task.id}><button className="queue-entry" aria-label={task.title} aria-describedby={task.id + '-owner ' + task.id + '-phase'} onClick={() => selectTask(task.id)}>
           <span className="queue-id">{index < project.tasks.length ? taskNumber(index) : <Share2 size={13} aria-label={t('Shared task','共享任务')}/>}</span><strong>{task.title}{plan?.due && <small className="queue-wait">{t('Due','截止')} {plan.due}</small>}{phase === '受阻' && <small className="queue-wait">{taskWait(project.sharedWork.find(w=>w.id===task.id),project,t)}</small>}</strong>
-          <span className="queue-owner" id={task.id + '-owner'}>{task.assigneeId ? who(task.assigneeId) : index < project.tasks.length ? t('Unassigned','未分配') : '—'}</span>
+          <span className="queue-owner" id={task.id + '-owner'}>{plan?.pendingHandoff?<span className="queue-transfer" title={who(plan.pendingHandoff.from)+' → '+who(plan.pendingHandoff.to)}><TransferIdentity project={project} id={plan.pendingHandoff.from}/><span aria-hidden="true">→</span><TransferIdentity project={project} id={plan.pendingHandoff.to}/></span>:task.assigneeId ? who(task.assigneeId) : t('Unassigned','未分配')}</span>
           <span className="task-phase" data-phase={phase} id={task.id + '-phase'}><Icon size={13}/>{phaseText(phase,t)}</span></button></li>;
-      })}</ul></div> : <p className="desk-placeholder">{rows.length ? t('No matching tasks.','没有匹配的任务。') : t('Create the first task to assign work and review a result.','创建第一个任务，就能分配工作并验收结果。')}</p>}
-    <section className="desk-deliveries">
+      })}</ul></div> : <p className="desk-placeholder">{rows.length ? t('No matching tasks.','没有匹配的任务。') : null}</p>}
+    {deliveries.length > 0 && <section className="desk-deliveries">
       <h3><FileText size={16}/>{t('Deliverables','交付物')}<small>{deliveries.length}</small></h3>
-      {deliveries.length ? <ul>{deliveries.map(item => {
+      <ul>{deliveries.map(item => {
         const index = project.tasks.findIndex(task => task.id === item.taskId);
         return <li key={item.id}><button className="delivery-name" onClick={() => open({type:'artifact',artifact:item})}><FileText size={15}/><strong>{item.title}</strong><ArrowUpRight size={13}/></button>
           <span className="delivery-author">{who(item.actorId)}</span>
           {index >= 0 && <button className="delivery-source" title={project.tasks[index].title} aria-label={t('Open source task ','打开来源任务 ') + project.tasks[index].title} onClick={() => selectTask(item.taskId)}>{taskNumber(index)}</button>}</li>;
-      })}</ul> : <p className="desk-placeholder">{t('Submitted work will appear here for review.','提交的交付物会出现在这里，供成员验收。')}</p>}
-    </section>
+      })}</ul>
+    </section>}
   </>;
 }
 
@@ -92,6 +93,7 @@ export function Overview({project, me, open, selectTask, who, enterRoom, local,r
     window.addEventListener('loop-open-file-finder',handle);
     return ()=>window.removeEventListener('loop-open-file-finder',handle);
   },[fileDesk]);
+  const waiting=project.sharedWork.filter(w=>!w.accepted&&w.pendingHandoff?.to===me.id);
   const tabs = [
     ['tasks', ListChecks, t('Tasks','任务'), workbenchTasks(project).length],
     ['updates', BellDot, t('Team updates','团队动态'), project.team?.unread || null],
@@ -102,7 +104,7 @@ export function Overview({project, me, open, selectTask, who, enterRoom, local,r
     ...(local ? [['tools', Plug, t('Tools', '工具'), null]] : []),
   ];
   return <section className="engineering-desk">
-    <header className="desk-title"><h2>{t('Local workbench','本机工作台')}</h2><button className="desk-room" onClick={() => enterRoom()}><MessageSquare size={15}/>{t('Open room','进入群会话')}<ArrowUpRight size={13}/></button></header>
+    <header className="desk-title"><h2>{t('Local workbench','本机工作台')}</h2>{panel!=='tasks'&&waiting.length>0&&<button className="desk-handoff-link" onClick={()=>waiting.length===1?open({type:'handoff',id:waiting[0].id}):switchPanel('tasks')}>{t('Respond to handoff','回应交接')} · {waiting.length===1?waiting[0].title:waiting.length}</button>}<button className="desk-room" onClick={() => enterRoom()}><MessageSquare size={15}/>{t('Open room','进入群会话')}<ArrowUpRight size={13}/></button></header>
     <nav className="desk-panes" aria-label={t('Workbench panels','工作台面板')}>{tabs.map(([id, Icon, label, count]) =>
       <button key={id} aria-pressed={id === panel} onClick={() => switchPanel(id)}><Icon size={15}/>{label}{count !== null && <small aria-hidden="true">{count}</small>}</button>)}</nav>
     {panel === 'tasks' && <NeedsYou {...{project,me,open,enterRoom}}/>}

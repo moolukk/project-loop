@@ -31,8 +31,7 @@ export function RunInspector({project, who, open, selectTask, enterRoom}) {
       <option value="all">{t('All runs','全部运行')}</option>{Object.entries(states).map(([key,[en,zh]]) =>
         <option key={key} value={key}>{t(en,zh)}</option>)}</SelectField></label></div>
     {!run ? <div className="desk-placeholder">{project.runs.length ? t('No runs have this status.','没有此状态的运行。') : <>
-      <p>{t('Request an agent from a task or mention one in the room to start a run.','在任务或群会话中请求 Agent 后，可以在这里查看执行过程。')}</p>
-      <button className="desk-inline" onClick={firstTask ? () => selectTask(firstTask.id) : () => enterRoom()}>{firstTask ? t('Open task','打开任务') : t('Open room','进入群会话')}<ArrowUpRight size={13}/></button></>}</div> :
+      <button className="desk-inline" onClick={firstTask ? () => selectTask(firstTask.id) : () => enterRoom()}>{firstTask ? t('Open task','打开任务') : t('Mention an agent in the room','去群里 @ Agent')}<ArrowUpRight size={13}/></button></>}</div> :
       <div className="run-layout">
         <ul className="run-picker" aria-label={t('Run history','运行历史')}>{runs.map(item => <li key={item.id}>
           <button aria-pressed={item.id === run.id} onClick={() => setSelected(item.id)}><span className="run-picker-meta"><b>{who(item.targetId)}</b><RunStatus status={item.status}/></span>

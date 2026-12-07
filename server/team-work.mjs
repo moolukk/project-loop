@@ -1,5 +1,5 @@
 import { field, hash, id, memberOf, now, requireThat } from './store.mjs';
-import {handoffData} from './task-handoffs.mjs';
+import {handoffData,handoffRecipient} from './task-handoffs.mjs';
 import { reportKinds, sharedWork } from './shared-reports.mjs';
 
 const phases = { confirm:'confirmed', decline:'declined', reopen:'open' };
@@ -102,9 +102,9 @@ export function dueDate(value) {
   return value;
 }
 
-export function postTeamUpdate(project, actorId, action, body) {
+export function postTeamUpdate(project, actorId, action, body, state) {
   const actor = memberOf(project,actorId);
-  requireThat(actor?.kind === 'human' || (actor?.kind === 'agent' && action === 'decisions' && body.kind === 'propose'),
+  requireThat(actor?.kind === 'human' || (actor?.kind === 'agent' && (action === 'handoffs' || action === 'decisions' && body.kind === 'propose')),
     403,'Only project members can perform this action');
   const requestId = body.requestId;
   requireThat(typeof requestId === 'string' && uuid.test(requestId),400,'Invalid request ID');
@@ -144,7 +144,7 @@ export function postTeamUpdate(project, actorId, action, body) {
     if(h.kind==='offer'){
       requireThat(!work.pendingHandoff,409,'A handoff is awaiting a response');
       requireThat(actorId===(work.assigneeId||work.publishedBy),403,'Only the current owner can offer a handoff');
-      requireThat(h.to!==actorId && memberOf(project,h.to)?.kind==='human',400,'Choose another teammate');
+      requireThat(h.to!==actorId && handoffRecipient(state,project,memberOf(project,h.to),work.id),400,'Choose another teammate');
       requireThat(!h.sourceId || messages.some(r=>r.id===h.sourceId),400,'Unknown source message');
     }else{
       requireThat(work.pendingHandoff?.to===actorId,403,'Only the named recipient can answer this handoff');
@@ -155,7 +155,7 @@ export function postTeamUpdate(project, actorId, action, body) {
     requireThat(work && work.publishedBy === actorId && !work.id.includes('.'),403,'Only the task publisher can schedule it');
     requireThat(!work.accepted && body.revision === (work.planRevision || work.shareMessageId),409,'Task plan has changed');
     const assignee = body.assigneeId ? memberOf(project,body.assigneeId) : null;
-    requireThat(!body.assigneeId || assignee?.kind === 'human',400,'Invalid assignee');
+    requireThat(!body.assigneeId || assignee?.kind==='human' || assignee?.kind==='agent' && work.assigneeId===assignee.id,400,'Invalid assignee');
     const task = project.tasks.find(t=>t.id===work.id);
     requireThat(task,404,'找不到这个任务');
     const due = dueDate(body.due);

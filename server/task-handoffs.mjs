@@ -1,5 +1,14 @@
 import {field, requireThat} from './store.mjs';
 
+export function handoffTaskFor(state,project,member){
+  if(!member || member.kind!=='agent'||member.example||member.disabled)return null;
+  if(member.peer)return member.handoffTaskId||null;
+  const grant=state?.ideReporters?.[member.id];
+  return grant?.allowHandoff && grant.projectId===project.id && grant.sessionId===member.threadId ? grant.taskId : null;
+}
+export function handoffRecipient(state,project,member,taskId){
+  return member && !member.example && !member.disabled && (member.kind==='human'||handoffTaskFor(state,project,member)===taskId);
+}
 export function handoffData(data, ref) {
   requireThat(['offer','take','pass'].includes(data.kind),400,'Invalid handoff action');
   const taskId=ref(data.taskId),shareMessageId=ref(data.shareMessageId),base=ref(data.base),revision=ref(data.revision);
@@ -13,7 +22,7 @@ export function handoffData(data, ref) {
 // Offers can reach a third device after their answers. Follow explicit parent references.
 // Only one identity can advance each step: the owner offers, the named recipient answers.
 export function handoffProjection(project,tasks) {
-  const messages=project.roomMessages||[], byBase=new Map(), humans=new Set((project.members||[]).filter(m=>m.kind==='human').map(m=>m.id));
+  const messages=project.roomMessages||[], byBase=new Map(), actors=new Set((project.members||[]).filter(m=>!m.example&&['human','agent'].includes(m.kind)).map(m=>m.id));
   const epochs=new Map(), current=new Map();
   function epoch(task,id,owner){
     const item={task,id,owner:owner||null,open:true};
@@ -44,12 +53,14 @@ export function handoffProjection(project,tasks) {
     const {task}=e, branches=byBase.get(e.id);
     let owner=e.owner,revision=e.id,pending=null;
     const history=task.handoffs??=[];
-    while(branches?.has(revision)){
+    const visited = new Set();
+    while(branches?.has(revision) && !visited.has(revision)){
+      visited.add(revision);
       const m=branches.get(revision).find(candidate=>{
         const h=candidate.taskHandoff;
-        if(h.taskId!==task.id||h.shareMessageId!==task.shareMessageId||!humans.has(candidate.actorId))return false;
+        if(h.taskId!==task.id||h.shareMessageId!==task.shareMessageId||!actors.has(candidate.actorId))return false;
         if(pending)return h.kind!=='offer'&&candidate.actorId===pending.to;
-        return h.kind==='offer'&&candidate.actorId===(owner||task.publishedBy)&&h.to!==candidate.actorId&&humans.has(h.to);
+        return h.kind==='offer'&&candidate.actorId===(owner||task.publishedBy)&&h.to!==candidate.actorId&&actors.has(h.to);
       });
       if(!m)break;
       const h=m.taskHandoff;
