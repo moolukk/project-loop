@@ -20,6 +20,10 @@ defaults write org.projectloop.desktop workspaceDirectory "$PWD/.loop"
 
 要沿用网页中的身份和项目，在本机网页打开 **我的账户 → 生成 Mac 登录链接**，复制链接，在应用按 **⌘O** 粘贴。链接两分钟内有效，仅供本人使用一次。桌面端的 GitHub 登录按钮使用本机已登录的 `gh`。队友可分别安装，用项目群码连接各自的工作台。
 
+## 把一行代码交给队友
+
+在「项目概览 → 项目文件」选择本机项目目录，展开目录树或在「快速打开」输入文件名、路径和行号（例如 `src/room.ts:42`）。在工作台或群会话按 Ctrl/Cmd+P 快速打开文件，按 Ctrl/Cmd+Shift+F 搜索项目正文。点行号选中一行，「引用到群会话」会把相对路径和行号放入消息草稿。队友点击后，用自己选定的目录打开同一位置。双方可能使用不同版本。文件正文留在浏览器中，选定目录在本次项目访问期间有效，支持预览 512 KB 以内的 UTF-8 文件。
+
 ## Windows 便携版
 
 Intel 或 AMD 的 64 位 Windows 电脑可以解压 `Project-Loop-*-Windows-x64.zip`，双击 **Start Project Loop.cmd**。程序内置 Node 和本地服务，优先使用 Edge 的独立窗口，也可以用默认浏览器。比赛期间保持启动终端开着。数据保存在 `%LOCALAPPDATA%\Project Loop`，更新时可以将新版本解压到另一个目录。

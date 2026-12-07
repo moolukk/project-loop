@@ -1,7 +1,8 @@
 import { DecisionRegister, NeedsYou, TeamInbox, taskWait } from './TeamWork.jsx';
 import React, { useState } from 'react';
-import { ArrowUpRight, Check, Circle, CircleAlert, CircleDashed, CircleDot, Clock3, FileText, GitPullRequest, ListChecks, MessageSquare, Plug, Plus, ScrollText, Search, Share2, Gavel, BellDot } from 'lucide-react';
+import { ArrowUpRight, Check, Circle, CircleAlert, CircleDashed, CircleDot, Clock3, FileText, GitPullRequest, ListChecks, MessageSquare, Plug, Plus, ScrollText, Search, Share2, FolderOpen, Gavel, BellDot } from 'lucide-react';
 import { useLocale } from './i18n.jsx';
+import { FilesPanel } from './FilesPanel.jsx';
 import { ChangesPanel } from './ChangesPanel.jsx';
 import { RunInspector } from './RunInspector.jsx';
 import { ProjectTools } from './ProjectTools.jsx';
@@ -71,22 +72,30 @@ function TaskQueue({ project, me, open, selectTask, who }) {
   </>;
 }
 
-export function Overview({project, me, open, selectTask, who, enterRoom, local,runAction}) {
+export function Overview({project, me, open, selectTask, who, enterRoom, local,runAction, fileDesk, fileTarget, shareFile}) {
   const { t } = useLocale();
   const storageKey = 'loop-workbench-pane/' + project.id;
   const [panel, setPanel] = useState(() => {
-    try { const last = sessionStorage.getItem(storageKey); return ['updates','decisions','runs','changes',local && 'tools'].includes(last) ? last : 'tasks'; }
+    if (fileTarget || fileDesk.searchMode) return 'files';
+    try { const last = sessionStorage.getItem(storageKey); return ['updates','decisions','runs','changes','files',local && 'tools'].includes(last) ? last : 'tasks'; }
     catch { return 'tasks'; }
   });
   function switchPanel(next) {
+    fileDesk.target = null;
     setPanel(next);
     try { sessionStorage.setItem(storageKey, next); } catch {}
   }
+  React.useEffect(()=>{
+    const handle=()=>switchPanel('files');
+    window.addEventListener('loop-open-file-finder',handle);
+    return ()=>window.removeEventListener('loop-open-file-finder',handle);
+  },[fileDesk]);
   const tabs = [
     ['tasks', ListChecks, t('Tasks','任务'), workbenchTasks(project).length],
     ['updates', BellDot, t('Team updates','团队动态'), project.team?.unread || null],
     ['decisions', Gavel, t('Decisions','项目决策'), project.team?.decisions.filter(d=>d.state==='open').length || null],
     ['runs', ScrollText, t('Runs','运行记录'), project.runs.length],
+    ['files', FolderOpen, t('Files','项目文件'), null],
     ['changes', GitPullRequest, t('Changes','Git 变更'), null],
     ...(local ? [['tools', Plug, t('Tools', '工具'), null]] : []),
   ];
@@ -97,6 +106,7 @@ export function Overview({project, me, open, selectTask, who, enterRoom, local,r
     {panel === 'tasks' && <NeedsYou {...{project,me,open,enterRoom}}/>}
     {panel === 'updates' ? <TeamInbox {...{project,me,open,enterRoom,runAction}}/> : panel === 'decisions' ? <DecisionRegister {...{project,open}}/> : panel === 'tasks' ? <TaskQueue {...{project, me, open, selectTask, who}}/> : panel === 'runs' ?
       <RunInspector {...{project, who, open, selectTask, enterRoom}}/> :
+      panel === 'files' ? <FilesPanel desk={fileDesk} target={fileTarget} share={shareFile}/> :
       panel === 'tools' ? <ProjectTools project={project} ownerId={me.id} onPair={() => open({type:'agent'})}/> :
       <ChangesPanel key={project.id} project={project} onPair={() => open({type:'agent',gitOnly:true})}/>}
   </section>;

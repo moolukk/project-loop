@@ -22,6 +22,10 @@ defaults write org.projectloop.desktop workspaceDirectory "$PWD/.loop"
 
 To continue a browser project with the same identity, open **My account → Create Mac sign-in link** in the local workbench. In the app press **⌘O** and paste the link within two minutes. The link signs you in personally and is single-use. The desktop GitHub button uses the Mac's signed-in `gh` account. Your teammates can install their own copy and pair with the project room code.
 
+## Hand off a source line
+
+In **Workbench → Files**, open your local checkout. Browse its folders or use **Quick open** to search a path, optionally followed by a line number (for example `src/room.ts:42`). Ctrl/Cmd+P opens the file finder from the workbench or room. Ctrl/Cmd+Shift+F searches text in the selected folder. Use the line number in the preview to select a line. **Reference in room** adds the relative path and line to your message draft. A teammate opens it against their own checkout. Checkouts may differ by revision. File contents stay in the browser and the folder selection lasts for this project visit. UTF-8 previews support files up to 512 KB.
+
 ## Windows portable app
 
 On an Intel or AMD x64 PC, extract `Project-Loop-*-Windows-x64.zip` and double-click **Start Project Loop.cmd**. The package includes Node and the local service. It opens the workbench in an Edge app window, or the default browser when Edge is unavailable. Keep the launch terminal open during collaboration. Data stays in `%LOCALAPPDATA%\Project Loop` across package upgrades.

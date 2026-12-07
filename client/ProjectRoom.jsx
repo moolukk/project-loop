@@ -1,3 +1,4 @@
+import {referenceParts} from './file-index.js';
 import { teamLabel } from './TeamWork.jsx';
 import { SelectField } from './SelectField.jsx';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -25,7 +26,7 @@ const fresh = () => ({ text:'', targetId:'', clientId:crypto.randomUUID() });
 const messageFromLocation = () => new URLSearchParams(location.hash.slice(1)).get('message') || '';
 const anchorFor = id => 'room-message-' + id;
 
-export function ProjectRoom({ project, me, runAction, open, selectTask, readMentions, markMentionsRead }) {
+export function ProjectRoom({ project, me, runAction, open, selectTask, readMentions, markMentionsRead, openFile }) {
   const { t,locale } = useLocale();
   const storageKey = ['loop-room',project.id,me.id].join('/');
   const [draft, setDraft] = useState(() => {
@@ -152,7 +153,7 @@ export function ProjectRoom({ project, me, runAction, open, selectTask, readMent
                 {report && <ReportLabel kind={report.kind}/>}
                 {work && <button onClick={() => selectTask(work.id)}>{work.title}</button>}
               </div>}
-              {(!(m.taskShare || m.taskReview || m.taskPlan) || !work) && <p>{m.targetId && <b>@{labelFor(m.targetId)} </b>}{m.text}</p>}
+              {(!(m.taskShare || m.taskReview || m.taskPlan) || !work) && <p>{m.targetId && <b>@{labelFor(m.targetId)} </b>}{referenceParts(m.text).map((part,index)=>typeof part === 'string' ? part : <button key={index} className="source-ref" onClick={()=>openFile(part)}>{part.path}:{part.line}</button>)}</p>}
               <MentionNames ids={report?.mentionIds} members={project.members} me={me}/>
             </div>
             {deliveryLabel && <small className="room-status">{run?.error ? localizeError(run.error,locale) : t(...deliveryLabel)}</small>}

@@ -1,4 +1,7 @@
 import { selectOption } from './select-field.mjs';
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import testnet from 'hyperdht/testnet.js';
@@ -15,6 +18,12 @@ const writerContext = await browser.newContext({ viewport: { width: 1360, height
 const lead = await leadContext.newPage();
 const writer = await writerContext.newPage();
 const errors = [];
+const checkout=mkdtempSync(join(tmpdir(),'loop-files-'));
+for (const person of ['lead','writer']) {
+  mkdirSync(join(checkout,person,'src'),{recursive:true});
+  writeFileSync(join(checkout,person,'src','room.js'),'// '+person+' checkout\nconst localOnly = "'+person+'";\n');
+  writeFileSync(join(checkout,person,'.env'),'excluded fixture');
+}
 for (const page of [lead, writer]) page.on('pageerror', error => errors.push(error.message));
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const dialog = page => page.getByRole('dialog');
@@ -72,6 +81,26 @@ try {
   await button(lead,'项目概览').click();
   await button(lead,'进入群会话').click();
   await lead.getByRole('log').getByText('大家好，我来整理离线访谈。').waitFor();
+  await button(lead,'项目概览').click();
+  await button(lead,'项目文件').click();
+  await lead.locator('input[webkitdirectory]').setInputFiles(join(checkout,'lead'));
+  await lead.getByLabel('快速打开').fill('room.js:2');
+  await lead.getByLabel('快速打开').press('Enter');
+  await lead.locator('.source-lines [aria-current]').getByText('const localOnly = "lead";').waitFor();
+  await lead.keyboard.press('Control+Shift+f');
+  await lead.getByLabel('查找项目正文').fill('localOnly');
+  await lead.getByLabel('查找项目正文').press('Enter');
+  await lead.locator('.file-results button').filter({hasText:'src/room.js:2'}).click();
+  await button(lead,'引用到群会话').click();
+  assert.equal(await lead.getByLabel('群消息',{exact:true}).inputValue(),'[[src/room.js:2]]');
+  await button(lead,'发送').click();
+  await button(writer,'src/room.js:2').click();
+  await writer.locator('.file-empty').getByText(/选择本机项目文件夹/).waitFor();
+  await writer.locator('input[webkitdirectory]').setInputFiles(join(checkout,'writer'));
+  await writer.locator('.source-lines [aria-current]').getByText('const localOnly = "writer";').waitFor();
+  assert.equal(await writer.locator('.file-layout aside').innerText().then(s=>s.includes('.env')),false);
+  await button(writer,'进入群会话').click();
+  assert.ok(!(await writer.getByRole('log').innerText()).includes('localOnly'));
   await lead.getByLabel('群消息',{exact:true}).fill('收到，访谈材料可以放到任务里。');
   await button(lead,'发送').click();
   await writer.getByRole('log').getByText('收到，访谈材料可以放到任务里。').waitFor();
@@ -157,6 +186,7 @@ try {
   assert.equal(job.materials.notes[0].text, '恢复网络后只提交一次。');
   await hub.worker(token, 'finish', {runId:job.runId, lease:job.lease, title:'离线草稿验收清单', summary:'补齐断网、重连两种场景。', content:'断网后记录三行，重启恢复原文。重连后重复点击，服务端仅接收一次。'});
   await button(lead, '项目概览').click();
+  await button(lead.locator('.desk-panes'),'任务').click();
   const search = lead.getByRole('searchbox', {name:'搜索任务'});
   await search.fill('LOOP-01');
   await button(lead.locator('.task-list'), '制定离线草稿验收标准').waitFor();
@@ -254,6 +284,7 @@ try {
   assert.deepEqual(errors, []);
   console.log('Browser passed: task search, language persistence, run inspection, message-to-task and exact source navigation, two separate participants, invite, task ownership, shared sources, refresh and draft recovery, wake grant, human review, narrow screen.');
 } finally {
+  rmSync(checkout,{recursive:true,force:true});
   await browser.close();
   await Promise.all([hub.close(), remoteHub.close()]);
   await net.destroy();

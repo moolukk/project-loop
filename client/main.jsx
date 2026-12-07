@@ -14,6 +14,7 @@ import { api, writeClipboard } from './api.js';
 import { LocaleProvider, LanguageSwitch, formatTime, useLocale } from './i18n.jsx';
 import { Overview, phaseText, taskPhase } from './Overview.jsx';
 import { ProjectIndex } from './ProjectIndex.jsx';
+import { fileReference } from './file-index.js';
 import { ProjectRoom } from './ProjectRoom.jsx';
 import { MentionsPanel, personalMentions, SharedTaskUpdates, workbenchTasks } from './SharedWork.jsx';
 import { ReporterSettings } from './ReporterSettings.jsx';
@@ -593,6 +594,33 @@ function Workspace() {
   const [projects, setProjects] = useState([]);
   const [project, setProject] = useState(null);
   const [projectId, setProjectId] = useState('');
+  const fileDesk = React.useMemo(() => ({}), [me?.id, projectId]);
+  useEffect(()=>{
+    function quickOpen(event) {
+      if (!projectId || !me || document.querySelector('[role="dialog"]') || !(event.ctrlKey || event.metaKey)) return;
+      const key=event.key.toLowerCase();
+      if(key!=='p' && !(key==='f' && event.shiftKey))return;
+      event.preventDefault();
+      fileDesk.searchMode=event.shiftKey?'text':'name';
+      showLocation(projectId,'overview');
+      window.dispatchEvent(new Event('loop-open-file-finder'));
+    }
+    window.addEventListener('keydown',quickOpen);
+    return ()=>window.removeEventListener('keydown',quickOpen);
+  },[projectId,me?.id,fileDesk]);
+  function openFile(ref) {
+    fileDesk.target = ref;
+    showLocation(projectId, 'overview');
+  }
+  function shareFile(path, line) {
+    const storageKey = ['loop-room', projectId, me.id].join('/');
+    const draft = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
+    draft.text = [draft.text, fileReference(path,line)].filter(Boolean).join(' ');
+    draft.clientId = crypto.randomUUID();
+    sessionStorage.setItem(storageKey,JSON.stringify(draft));
+    fileDesk.target = null;
+    enterRoom();
+  }
   const [taskId, setTaskId] = useState('');
   const [view, setView] = useState('overview');
   const [modal, setModal] = useState(null);
@@ -927,7 +955,7 @@ function Workspace() {
     <div className={current ? "work-column desk-spread" : "work-column"}>
       {current && <ProjectIndex project={current} me={me} open={open} selectTask={selectTask} selectedTaskId={view === 'task' ? taskId : null} overview={view === 'overview' && desk !== 'relay' && desk !== 'proof'}/>}
       <main className="work">
-        {current ? view === 'room' ? <ProjectRoom key={me.id+projectId} project={current} me={me} runAction={action} open={open} selectTask={selectTask} readMentions={seen} markMentionsRead={markMentionsRead}/> :
+        {current ? view === 'room' ? <ProjectRoom openFile={openFile} key={me.id+projectId} project={current} me={me} runAction={action} open={open} selectTask={selectTask} readMentions={seen} markMentionsRead={markMentionsRead}/> :
           view === 'mentions' ? <MentionsPanel reports={mentions} project={current} me={me} enterRoom={enterRoom}/> :
           view === 'activity' ? <Activity project={current} selectTask={selectTask} /> :
           view === 'task' && (task || shared) ? <><div className="task-path"><button onClick={() => showLocation(projectId, 'overview')}><ArrowLeft size={14}/>{current.name}</button>
@@ -939,7 +967,7 @@ function Workspace() {
                 <SharedTaskUpdates work={shared} project={current} me={me} enterRoom={enterRoom}/>
               </section>}</> :
           (desk === 'relay' || desk === 'proof') ? <DeskPreview key={projectId} mode={desk} project={current} who={id => memberName(current, id, t)} open={open} selectTask={selectTask}/> :
-          <Overview runAction={action} local={config.peerCapable} enterRoom={enterRoom} key={projectId} who={id => memberName(current, id, t)} me={me} project={current} open={open} selectTask={selectTask} /> :
+          <Overview fileDesk={fileDesk} fileTarget={fileDesk.target} shareFile={shareFile} runAction={action} local={config.peerCapable} enterRoom={enterRoom} key={projectId} who={id => memberName(current, id, t)} me={me} project={current} open={open} selectTask={selectTask} /> :
           <section className="overview empty-project"><Folder size={25} /><h1>{fetching || projectId ? t('Loading project…', '正在载入项目…') : t('Create your first project', '创建你的第一个项目')}</h1>
             {!fetching && !projectId && <><p className="muted">{t('Set a project goal, then invite teammates and connect agents.', '从一个清楚的项目目标开始，再邀请同事和 Agent 加入。')}</p><Button variant="primary" icon={Plus} onClick={() => open({ type: 'project' })}>{t('Create project', '创建项目')}</Button>{config.peerCapable && <Button icon={Link2} onClick={() => open({ type: 'join-device' })}>{t('Enter room code', '输入群码')}</Button>}</>}</section>}
       </main>
