@@ -90,6 +90,35 @@ async function locally(provider,workspace,prompt) {
     throw Error(provider+' local turn failed: '+last.replace(/[\w-]{30,}/g,'[id]').slice(0,250));
   }
 }
+async function verifyHandoffChain({base,agents,helper}){
+  const {id:taskId}=await owner.json(base+'/tasks',{title:'Projector rehearsal',brief:'Rehearse the local projector',acceptance:'An operator has checked the projector'});
+  await owner.json(base+'/share-task/'+taskId,{});
+  const origin='The venue has only one cable. Use input '+randomUUID().slice(0,8)+'.';
+  await owner.json(base+'/room',{text:origin,clientId:randomUUID()});
+  const view=()=>owner.json(base);
+  const sourceId=(await view()).roomMessages.find(m=>m.text===origin).id;
+  const work=async()=>(await view()).sharedWork.find(w=>w.id===taskId);
+  for(const {agent,provider} of agents){
+    const {token}=await owner.json(base+'/reporters/'+agent.id,{enabled:true,taskId,allowHandoff:true});
+    await saveProfile(provider,home.origin,token,profileDir);
+  }
+  const first=agents.find(a=>a.provider==='codex'),second=agents.find(a=>a.provider==='antigravity');
+  const initial=await work();
+  await owner.json(base+'/handoffs',{kind:'offer',taskId,base:initial.handoffBase,revision:initial.handoffRevision,
+    requestId:randomUUID(),to:first.agent.id,sourceId,text:'The clip is ready.',next:'Choose the venue input.'});
+  for(const [agent,nextName] of [[first,'Antigravity'],[second,'Morgan']]){
+    await locally(agent.provider,agent.workspace,'Open the pending project handoff in your existing session. Take responsibility through the project reporting tool. In your reply quote the exact input identifier in the original venue message. Then pass the task to '+nextName+' to check the projector, using the project handoff tool. Report only these public rehearsal details.');
+    const task=await work(),transfer=task.handoffs.find(row=>row.to===agent.agent.id);
+    assert.equal(transfer?.state,'taken');assert.ok(transfer.response.includes(origin.match(/input ([a-f0-9]+)/)[1]));
+    assert.equal(task.assigneeId,agent.agent.id);assert.equal(task.pendingHandoff?.sourceId,sourceId);
+    assert.equal(task.pendingHandoff?.from,agent.agent.id);
+  }
+  const other=await waitFor(async()=>(await peer.json(base)).sharedWork.find(w=>w.title==='Projector rehearsal' && w.pendingHandoff?.to===helper.id));
+  await peer.json(base+'/handoffs',{kind:'take',taskId:other.id,base:other.handoffBase,revision:other.handoffRevision,requestId:randomUUID(),text:'I have the projector.'});
+  const arrived=await waitFor(async()=>{const w=await work();return w.handoffs.length===3 && w.handoffs.every(row=>row.state==='taken') && w;});
+  assert.ok(arrived.handoffs.every(row=>row.sourceId===sourceId));assert.equal(arrived.assigneeId,arrived.handoffs.at(-1).to);
+  console.log('Two real resumed sessions each took ownership using the original venue input; Codex passed to Antigravity and Antigravity to Morgan. Both workbenches received all three receipts.');
+}
 try {
   await owner.demo('Riley');
   const helper = await peer.demo('Morgan');
@@ -134,7 +163,8 @@ try {
     }
     agents.push({provider,name,agent,workspace,sessionId,taskId,sharedId:shared.id});
   }
-  const results = await Promise.allSettled(agents.map(async ({provider,name,workspace,sessionId,agent,taskId,sharedId}) => {
+  if(process.argv.includes('--handoffs'))await verifyHandoffChain({base,agents,helper});
+  const results = await Promise.allSettled((process.argv.includes('--handoffs')?[]:agents).map(async ({provider,name,workspace,sessionId,agent,taskId,sharedId}) => {
     if (process.argv.includes('--decisions')) {
       await locally(provider,workspace,'For the shared release rehearsal, propose using recorded input for the Saturday demo. Read project_context and use report_progress with kind proposal, a short title and reason, scope Saturday demo, and human decision owner Morgan. Submit the proposal now. Morgan will make the final decision.');
       const proposal = await waitFor(async()=>(await peer.json(base)).team.decisions.find(d=>d.authorId.endsWith('.'+agent.id)));

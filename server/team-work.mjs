@@ -145,6 +145,10 @@ export function postTeamUpdate(project, actorId, action, body, state) {
       requireThat(!work.pendingHandoff,409,'A handoff is awaiting a response');
       requireThat(actorId===(work.assigneeId||work.publishedBy),403,'Only the current owner can offer a handoff');
       requireThat(h.to!==actorId && handoffRecipient(state,project,memberOf(project,h.to),work.id),400,'Choose another teammate');
+      if(actor.kind==='agent' && !h.sourceId){
+        const received=work.handoffs.findLast(row=>row.state==='taken' && row.to===actorId && row.sourceId);
+        h.sourceId=received?.sourceId||null;
+      }
       requireThat(!h.sourceId || messages.some(r=>r.id===h.sourceId),400,'Unknown source message');
     }else{
       requireThat(work.pendingHandoff?.to===actorId,403,'Only the named recipient can answer this handoff');

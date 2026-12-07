@@ -93,6 +93,8 @@ test('two scoped IDE profiles take ownership in sequence and return it to a huma
   await b.send('take_handoff','Checking the phone.',(await b.ctx()).handoff);
   await b.send('offer_handoff','The phone layout is ready.',(await b.ctx()).handoff,{to:teammatePerson.id,next:'Approve the result.'});
   const final=await work();
+  assert.equal(final.pendingHandoff.sourceId,w.shareMessageId);
+  assert.ok(final.handoffs.every(row=>row.sourceId===w.shareMessageId));
   await teammate.json(base+'/handoffs',{kind:'take',requestId:randomUUID(),base:final.handoffBase,revision:final.handoffRevision,taskId:task.id,text:'I will review.'});
   assert.equal((await work()).assigneeId,teammatePerson.id);
   assert.deepEqual((await work()).handoffs.map(row=>[row.from,row.to]),[[person.id,a.id],[a.id,b.id],[b.id,teammatePerson.id]]);
