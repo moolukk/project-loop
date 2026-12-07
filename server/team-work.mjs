@@ -77,7 +77,7 @@ export function teamSnapshot(project, actorId, readIds = [], work = sharedWork(p
   const handoffEvents = new Map();
   for(const w of work)for(const h of w.handoffs){
     handoffEvents.set(h.id,{kind:'offered',taskId:w.id,to:h.to});
-    if(h.receipt)handoffEvents.set(h.receipt,{kind:h.state,taskId:w.id,to:h.from});
+    if(h.receipt)handoffEvents.set(h.receipt,{kind:h.state,taskId:w.id,to:h.state==='withdrawn'?h.to:h.from});
   }
   const updates = [];
   for (const m of project.roomMessages || []) {
@@ -146,10 +146,12 @@ export function postTeamUpdate(project, actorId, action, body, state) {
       requireThat(actorId===(work.assigneeId||work.publishedBy),403,'Only the current owner can offer a handoff');
       requireThat(h.to!==actorId && handoffRecipient(state,project,memberOf(project,h.to),work.id),400,'Choose another teammate');
       if(actor.kind==='agent' && !h.sourceId){
-        const received=work.handoffs.findLast(row=>row.state==='taken' && row.to===actorId && row.sourceId);
+        const received=work.handoffs.findLast(row=>row.base===work.handoffBase && row.state==='taken' && row.to===actorId);
         h.sourceId=received?.sourceId||null;
       }
       requireThat(!h.sourceId || messages.some(r=>r.id===h.sourceId),400,'Unknown source message');
+    }else if(h.kind==='withdraw'){
+      requireThat(work.pendingHandoff?.from===actorId,403,'Only the sender can withdraw this handoff');
     }else{
       requireThat(work.pendingHandoff?.to===actorId,403,'Only the named recipient can answer this handoff');
     }

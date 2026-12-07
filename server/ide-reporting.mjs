@@ -94,11 +94,11 @@ export function handleIdeReport({req, path, body, store}) {
     const humans = project.members.filter(member => member.kind === 'human' && !member.example && !member.disabled);
     if (context) {
       checkFields(body, []);
-      const pending=task?.pendingHandoff,canOffer=task?.assigneeId===agent.id&&!pending;
-      const handoff=grant.allowHandoff&&task&&!task.accepted&&(pending?.to===agent.id||canOffer)?{
+      const pending=task?.pendingHandoff,canWithdraw=pending?.from===agent.id,canOffer=task?.assigneeId===agent.id&&!pending;
+      const handoff=grant.allowHandoff&&task&&!task.accepted&&(pending?.to===agent.id||canOffer||canWithdraw)?{
         base:task.handoffBase,revision:task.handoffRevision,
         ...(canOffer?{recipients:project.members.filter(m=>m.id!==agent.id&&handoffRecipient(state,project,m,task.id))
-          .map(m=>({id:m.id,name:state.people[m.id]?.name??m.name}))}:{
+          .map(m=>({id:m.id,name:state.people[m.id]?.name??m.name}))}:canWithdraw?{withdraw:true,to:pending.to}:{
           from:pending.from,done:pending.done,next:pending.next,
           source:pending.sourceId?(project.roomMessages.find(m=>m.id===pending.sourceId)?.text||'').slice(0,1500):null})
       }:null;
@@ -107,10 +107,10 @@ export function handleIdeReport({req, path, body, store}) {
           .map(({title,scope,outcome})=>({title,scope,outcome})) : [], tasks:task ? [{id:task.id, title:task.title, kind:task.kind, accepted:task.accepted}] : [],
         teammates:humans.map(m => ({id:m.id, name:state.people[m.id]?.name ?? m.name}))};
     }
-    if(['offer_handoff','take_handoff','decline_handoff'].includes(body.kind)){
+    if(['offer_handoff','take_handoff','decline_handoff','withdraw_handoff'].includes(body.kind)){
       checkFields(body,['eventId','kind','taskId','text','base','revision','to','next','sourceId']);
       requireThat(grant.allowHandoff && grant.taskId && body.taskId===grant.taskId,403,'Task handoff permission is required for this session.');
-      const kind={offer_handoff:'offer',take_handoff:'take',decline_handoff:'pass'}[body.kind];
+      const kind={offer_handoff:'offer',take_handoff:'take',decline_handoff:'pass',withdraw_handoff:'withdraw'}[body.kind];
       const result=postTeamUpdate(project,agent.id,'handoffs',{...body,kind,requestId:body.eventId},state);
       return {messageId:result.id};
     }

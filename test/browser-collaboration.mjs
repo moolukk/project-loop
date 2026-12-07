@@ -122,6 +122,13 @@ try {
   await button(peer,'Tasks').click();
   await button(peer,task).click();
   await button(peer,'Offer handoff').click();
+  await modal(peer).getByLabel('Where things stand').fill('The rehearsal is still loading.');
+  await modal(peer).getByLabel('Next step').fill('Wait for the venue input.');
+  await button(modal(peer),'Send handoff').click();
+  await button(peer.locator('.transfer-trail'),'Withdraw offer').click();
+  await button(modal(peer),'Withdraw offer').click();
+  await peer.locator('.transfer-trail').getByText('Withdrawn',{exact:true}).waitFor();
+  await button(peer.locator('.transfer-trail'),'Offer handoff').click();
   await modal(peer).getByLabel('Where things stand').fill('Offline captions and sample input are ready.');
   await modal(peer).getByLabel('Next step').fill('Run the scoreboard on the projector.');
   const sourceMessage=(await bob.json(base)).roomMessages.find(m=>m.text===blocker);

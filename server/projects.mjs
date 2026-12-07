@@ -22,7 +22,7 @@ function publicProject(state, project, actorId, peerStatus, gitOnline, localRequ
   const room = state.peerRooms?.[project.id];
   const work = sharedWork(project);
   const team = teamSnapshot(project,actorId,state.teamRead?.[project.id]?.[actorId] || [],work);
-  const validTransfers = new Set(team.updates.filter(u=>['offered','passed','taken'].includes(u.kind)).map(u=>u.id));
+  const validTransfers = new Set(team.updates.filter(u=>['offered','passed','taken','withdrawn'].includes(u.kind)).map(u=>u.id));
   const plans = new Map(work.filter(w=>w.planRevision||w.handoffs.length).map(w=>[w.id,w]));
   const visibleDecisions = new Set(team.updates.filter(u=>u.decisionId).map(u=>u.id));
   return {

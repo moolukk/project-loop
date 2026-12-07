@@ -10,7 +10,7 @@ export function handoffRecipient(state,project,member,taskId){
   return member && !member.example && !member.disabled && (member.kind==='human'||handoffTaskFor(state,project,member)===taskId);
 }
 export function handoffData(data, ref) {
-  requireThat(['offer','take','pass'].includes(data.kind),400,'Invalid handoff action');
+  requireThat(['offer','take','pass','withdraw'].includes(data.kind),400,'Invalid handoff action');
   const taskId=ref(data.taskId),shareMessageId=ref(data.shareMessageId),base=ref(data.base),revision=ref(data.revision);
   requireThat(taskId && shareMessageId && base && revision,400,'Invalid handoff reference');
   if(data.kind !== 'offer') return {kind:data.kind,taskId,shareMessageId,base,revision};
@@ -56,19 +56,22 @@ export function handoffProjection(project,tasks) {
     const visited = new Set();
     while(branches?.has(revision) && !visited.has(revision)){
       visited.add(revision);
-      const m=branches.get(revision).find(candidate=>{
+      const valid=branches.get(revision).filter(candidate=>{
         const h=candidate.taskHandoff;
         if(h.taskId!==task.id||h.shareMessageId!==task.shareMessageId||!actors.has(candidate.actorId))return false;
-        if(pending)return h.kind!=='offer'&&candidate.actorId===pending.to;
+        if(pending)return h.kind==='withdraw' ? candidate.actorId===pending.from : ['take','pass'].includes(h.kind) && candidate.actorId===pending.to;
         return h.kind==='offer'&&candidate.actorId===(owner||task.publishedBy)&&h.to!==candidate.actorId&&actors.has(h.to);
       });
-      if(!m)break;
+      // A recipient who answered offline takes precedence over a simultaneous withdrawal.
+      // Use the origin UUID to break ties identically on machines with different local IDs.
+      valid.sort((a,b)=>Number(a.taskHandoff.kind==='withdraw')-Number(b.taskHandoff.kind==='withdraw') || a.id.slice(-36).localeCompare(b.id.slice(-36)));
+      const m=valid[0];if(!m)break;
       const h=m.taskHandoff;
       if(!pending){
-        pending={id:m.id,from:m.actorId,to:h.to,at:m.at,done:m.text,next:h.next,sourceId:h.sourceId,state:'offered'};
+        pending={id:m.id,base:e.id,from:m.actorId,to:h.to,at:m.at,done:m.text,next:h.next,sourceId:h.sourceId,state:'offered'};
         history.push(pending);
       }else{
-        pending.state=h.kind==='take'?'taken':'passed';pending.response=m.text;pending.receipt=m.id;pending.respondedAt=m.at;
+        pending.state={take:'taken',pass:'passed',withdraw:'withdrawn'}[h.kind];pending.response=m.text;pending.receipt=m.id;pending.respondedAt=m.at;
         if(h.kind==='take')owner=m.actorId;
         pending=null;
       }

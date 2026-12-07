@@ -11,7 +11,7 @@ const labels = {
   propose:['Proposed','发起提案'], confirm:['Confirmed','确认决定'], decline:['Declined','未采纳'], reopen:['Reopened','重新讨论'],
   support:['Support','赞同'], concern:['Concern','有异议'], comment:['Comment','补充意见'],
   scheduled:['Task plan updated','更新了分工'], shared:['Task shared','分享任务'], accepted:['Task accepted','任务已验收'], reopened:['Task reopened','任务已重开'],
-  offered:['Handoff offered','发起交接'], taken:['Handoff accepted','已接手'], passed:['Handoff declined','暂不接手'],
+  offered:['Handoff offered','发起交接'], taken:['Handoff accepted','已接手'], passed:['Handoff declined','暂不接手'], withdrawn:['Handoff withdrawn','已收回邀请'],
   progress:['In progress','进行中'], blocked:['Blocked','受阻'], ready:['Ready for review','待验收'],
 };
 export const teamLabel = (kind,t) => labels[kind] ? t(...labels[kind]) : kind;
@@ -133,8 +133,12 @@ export function TaskCollaboration({project,work,open,me,enterRoom}) {
   const {t} = useLocale();
   if (!work) return null;
   const decisions = project.team?.decisions.filter(d=>d.taskIds.includes(work.id)) || [];
-  const showAssignee = work.planRevision || work.handoffs?.some(h => h.state === 'taken');
-  return <section className="task-team">{showAssignee && <p className="team-meta">{t('Assignee','负责人')} · {work.assigneeId ? nameOf(project,work.assigneeId) : t('Unassigned','未分配')}{work.due && ' · '+t('Due','截止')+' '+work.due}</p>}<div className="team-toolbar">
+  const localTask=project.tasks.some(task=>task.id===work.id);
+  const owner=work.assigneeId ? nameOf(project,work.assigneeId) : t('Unassigned','未分配');
+  const metadata=[];
+  if(!localTask && (work.planRevision || work.handoffs?.some(h=>h.state==='taken')))metadata.push(t('Assignee','负责人')+' · '+owner);
+  if(work.due)metadata.push(t('Due','截止')+' '+work.due);
+  return <section className="task-team">{metadata.length>0 && <p className="team-meta">{metadata.join(' · ')}</p>}<div className="team-toolbar">
     {!work.accepted && work.publishedBy===me.id && <button className="button" onClick={()=>open({type:'task-plan',id:work.id})}>{t('Assign & schedule','安排分工')}</button>}
     {!work.accepted && <button className="button" onClick={()=>open({type:'work-update',id:work.id})}>{t('Post task update','更新任务进展')}</button>}
     <button className="button" onClick={()=>open({type:'propose',taskId:work.id})}><Gavel size={14}/>{t('Propose decision','发起决策')}</button>

@@ -147,7 +147,7 @@ export function ProjectRoom({ project, me, runAction, open, selectTask, readMent
               {parent && <span className="room-quote">{labelFor(parent.actorId) || t('Project member','项目成员')} · {parent.text}</span>}
               {decision && <div className="room-work-reference"><span>{teamLabel(m.decision.kind,t)}</span><button onClick={()=>open({type:'decision',id:decision.id})}>{decision.title}</button></div>}
               {(report || work) && <div className="room-work-reference">
-                {m.taskHandoff && <span>{teamLabel({offer:'offered',take:'taken',pass:'passed'}[m.taskHandoff.kind],t)}{m.taskHandoff.to && ' · '+labelFor(m.taskHandoff.to)}</span>}
+                {m.taskHandoff && <span>{teamLabel({offer:'offered',take:'taken',pass:'passed',withdraw:'withdrawn'}[m.taskHandoff.kind],t)}{m.taskHandoff.to && ' · '+labelFor(m.taskHandoff.to)}</span>}
                 {m.taskPlan && <span>{t('Updated task plan','更新分工')} · {labelFor(m.taskPlan.assigneeId) || t('Unassigned','未分配')}{m.taskPlan.due && ' · '+m.taskPlan.due}</span>}
                 {m.taskShare && <span>{t('Shared task','分享了任务')}</span>}
                 {m.taskReview && <span>{m.taskReview.accepted ? t('Accepted task','验收了任务') : t('Reopened task','重新打开了任务')}</span>}
