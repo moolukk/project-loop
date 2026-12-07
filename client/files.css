@@ -14,3 +14,7 @@
 .file-find {justify-content:start;font-size:12px}.file-empty {padding:12px;color:var(--quiet);font-size:13px}.file-results {display:grid;max-height:180px;overflow:auto}.file-results button:hover,.file-layout aside button:hover {text-decoration:underline}
 .source-lines {position:relative;overflow:auto;max-height:400px;padding:6px 0 18px;font:12px/1.65 ui-monospace,monospace}.source-lines>div {display:flex;min-width:max-content;align-items:baseline}.source-lines button {min-width:4em;text-align:right;padding-right:1em;color:#75776f;font:inherit}.source-lines code {white-space:pre;tab-size:4}.source-lines [data-match] {background:#faf1cf}.source-lines [aria-current] {background:#deebe3;box-shadow:inset 2px 0 #467357}
 @media(max-width:650px){.file-layout{grid-template-columns:minmax(0,1fr)}.file-layout aside{max-height:145px;border-right:0;border-bottom:1px solid var(--rule)}.source-lines{max-height:48vh}}
+.workspace .file-finder input{border:0;background:transparent;box-shadow:none;padding:1px 2px;border-radius:0;height:24px}
+.workspace .file-finder:focus-within{outline:2px solid #748d79;outline-offset:1px}
+.workspace .file-finder input:focus{outline:none}.file-mode[aria-pressed=true]{text-decoration:underline;text-underline-offset:4px}
+.file-layout aside button[aria-current]{font-weight:650;color:#2b6049}.source-lines .syntax-keyword{color:#845436}.source-lines .syntax-string{color:#396755}.source-lines .syntax-number{color:#67538b}.source-lines .syntax-comment{color:#787e71;font-style:italic}.source-lines mark{background:#f5d776;color:inherit}

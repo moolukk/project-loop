@@ -1,3 +1,6 @@
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import testnet from 'hyperdht/testnet.js';
@@ -13,6 +16,11 @@ const a = await launch(options);
 const b = await launch(options);
 const errors = [];
 let browser;
+const checkouts=mkdtempSync(join(tmpdir(),'loop-peer-checkouts-'));
+for(const [person,mode] of [['Lin','pending'],['Kai','offline']]){
+  const dir=join(checkouts,person,'src');mkdirSync(dir,{recursive:true});
+  writeFileSync(join(dir,'captions.ts'),['export function captionMode() {','  return "'+mode+'";','}'].join('\n'));
+}
 const button = (scope,name) => scope.getByRole('button',{name,exact:true});
 const modal = page => page.getByRole('dialog');
 async function visit(h,person) {
@@ -93,6 +101,23 @@ try {
   await button(peer,'Mark updates as read').click();
   await peer.getByText('You’re caught up.').waitFor();
   await peer.reload(); await peer.getByText('You’re caught up.').waitFor();
+  await button(modal(home),'Close').click();
+  await button(home,'Workbench').click();
+  await button(home,'Files').click();
+  await home.locator('input[webkitdirectory]').setInputFiles(join(checkouts,'Lin'));
+  await home.getByLabel('Quick open').fill('captions.ts:2');
+  await home.getByLabel('Quick open').press('Enter');
+  await home.locator('.source-lines [aria-current]').getByText('return "pending";',{exact:false}).waitFor();
+  await button(home,'Reference in room').click();
+  const draft=home.locator('.room-composer textarea');
+  await draft.fill('Can you check the offline path? '+await draft.inputValue());
+  await button(home,'Send').click();
+  await button(peer,'Project room').click();
+  await button(peer,'src/captions.ts:2').click();
+  await peer.locator('input[webkitdirectory]').setInputFiles(join(checkouts,'Kai'));
+  await peer.locator('.source-lines [aria-current]').getByText('return "offline";',{exact:false}).waitFor();
+  assert.ok(!(await bob.json(base)).roomMessages.some(m=>m.text.includes('return "pending"')));
+  if(process.env.LOOP_FILES_SCREENSHOT)await peer.screenshot({path:process.env.LOOP_FILES_SCREENSHOT});
   await button(peer,'中文').click();
   await peer.setViewportSize({width:390,height:844});
   await button(peer,'项目决策').click();
@@ -103,6 +128,7 @@ try {
   assert.deepEqual(errors,[]);
   console.log('Team collaboration passed: named blocker, discussion to proposal, human decision, offline catch-up, source and task links, unread persistence, Chinese mobile view.');
 } finally {
+  rmSync(checkouts,{recursive:true,force:true});
   await browser?.close();
   await Promise.all([a.close(),b.close()]); await network.destroy();
 }

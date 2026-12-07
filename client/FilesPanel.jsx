@@ -4,10 +4,21 @@ import {useLocale} from './i18n.jsx';
 import {fileTree,indexFolder,readSource} from './file-index.js';
 import './files.css';
 
-function Branch({tree,choose}) {
+function SourceLine({text,path,needle}) {
+  if(needle && text.toLowerCase().includes(needle.toLowerCase())){
+    const at=text.toLowerCase().indexOf(needle.toLowerCase());
+    return <>{text.slice(0,at)}<mark>{text.slice(at,at+needle.length)}</mark>{text.slice(at+needle.length)}</>;
+  }
+  if(text.length>3000 || !/\.(?:[cm]?[jt]sx?|json|py|go|rs|swift|java|c|cpp|h)$/i.test(path))return text || ' ';
+  return (text.match(/\/\/.*$|#[^!].*$|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:export|import|from|function|const|let|return|if|else|async|await|def|class|func|true|false|null|None|struct|fn|pub)\b|\b\d+(?:\.\d+)?\b|\s+|[\p{L}_$][\p{L}\p{N}_$]*|./gu)||[' ']).map((token,i)=>{
+    const kind=/^(?:\/\/|#)/.test(token)?'comment':/^["']/.test(token)?'string':/^(?:export|import|from|function|const|let|return|if|else|async|await|def|class|func|true|false|null|None|struct|fn|pub)$/.test(token)?'keyword':/^\d/.test(token)?'number':null;
+    return kind?<span key={i} className={'syntax-'+kind}>{token}</span>:token;
+  });
+}
+function Branch({tree,choose,path,prefix=''}) {
   return [...tree].sort(([a,v],[b,w]) => Number(typeof v === 'string') - Number(typeof w === 'string') || a.localeCompare(b)).map(([name,value]) =>
-    typeof value === 'string' ? <button type="button" key={name} title={value} onClick={()=>choose(value,1)}><File size={13}/>{name}</button> :
-    <details key={name}><summary><Folder size={13}/>{name}</summary><div><Branch tree={value} choose={choose}/></div></details>);
+    typeof value === 'string' ? <button type="button" key={name} aria-current={value===path?"page":undefined} title={value} onClick={()=>choose(value,1)}><File size={13}/>{name}</button> :
+    <details key={name} open={path?.startsWith(prefix+name+'/') || undefined}><summary><Folder size={13}/>{name}</summary><div><Branch tree={value} choose={choose} path={path} prefix={prefix+name+'/'}/></div></details>);
 }
 export function FilesPanel({desk,target,share}) {
   const {t}=useLocale();
@@ -96,12 +107,12 @@ export function FilesPanel({desk,target,share}) {
     {mode==='text' && query && <button onClick={searchContents}>{t('Find results','查找结果')}</button>}
     {scan && <div className="file-results" role="status">{scan.busy?t('Searching…','正在查找…'):scan.hits.length?scan.hits.map(hit=><button key={hit.name+':'+hit.line} onClick={()=>choose(hit.name,hit.line)}><b>{hit.name}:{hit.line}</b> · {hit.snippet}</button>):t('No matches','没有匹配结果')}{scan.hits.length===100 && t('Showing first 100 matches','显示前 100 条结果')}</div>}
     {mode==='name' && query && <div className="file-results">{matches.length ? matches.map(name=><button key={name} onClick={()=>choose(name,Math.max(1,Number(quick[2])||1))}>{name}</button>) : t('No matching files','没有匹配的文件')}</div>}
-    <div className="file-layout"><aside><strong>{desk.folder || t('Project files','项目文件')}</strong><Branch tree={tree} choose={choose}/></aside>
+    <div className="file-layout"><aside><strong>{desk.folder || t('Project files','项目文件')}</strong><Branch tree={tree} choose={choose} path={path}/></aside>
       <section>{tabs.length>0 && <div className="file-tabs">{tabs.map(name=><span key={name}><button aria-pressed={path===name} title={name} onClick={()=>choose(name,1)}>{name.split('/').at(-1)}</button><button aria-label={t('Close ','关闭 ')+name} onClick={()=>closeTab(name)}><X size={12}/></button></span>)}</div>}
       {path && <header><code>{path}:{selected}</code>{lines && <button onClick={()=>share(path,selected)}><CornerUpRight size={14}/>{t('Reference in room','引用到群会话')}</button>}</header>}
       {lines && position.line>lines.length && <p className="file-empty">{t('The referenced line is beyond the end of this checkout.','引用的行号超出本机文件长度。')}</p>}
       {lines ? <><div className="file-find"><input aria-label={t('Find in file','文件内查找')} placeholder={t('Find in file','文件内查找')} value={needle} onChange={e=>setNeedle(e.target.value)}/>{needle && <button disabled={!hits.length} onClick={()=>choose(path,hits.find(n=>n>selected) || hits[0])}>{t('Next','下一个')} · {hits.length}</button>}</div>
-      <div className="source-lines" ref={code}>{lines.slice(start,start+250).map((line,offset)=>{const i=start+offset; return <div key={i} aria-current={selected===i+1?'location':undefined} data-match={hits.includes(i+1)||undefined}><button aria-label={t('Select line ','选中行 ')+(i+1)} onClick={()=>choose(path,i+1)}>{i+1}</button><code>{line || ' '}</code></div>;})}</div>
+      <div className="source-lines" ref={code}>{lines.slice(start,start+250).map((line,offset)=>{const i=start+offset; return <div key={i} aria-current={selected===i+1?'location':undefined} data-match={hits.includes(i+1)||undefined}><button aria-label={t('Select line ','选中行 ')+(i+1)} onClick={()=>choose(path,i+1)}>{i+1}</button><code><SourceLine text={line} path={path} needle={needle}/></code></div>;})}</div>
       {lines.length>250 && <div className="file-find"><button disabled={!start} onClick={()=>choose(path,start)}>{t('Previous lines','上一页')}</button><span>{start+1}–{Math.min(start+250,lines.length)} / {lines.length}</span><button disabled={start+250>=lines.length} onClick={()=>choose(path,start+251)}>{t('Next lines','下一页')}</button></div>}</> :
       <p className="file-empty">{!files.size ? t('Choose a local project folder. Only references you send are shared.','选择本机项目文件夹。群里只会看到你主动发送的引用。') :
         !path ? t('Open a file from the tree or search by name.','从目录打开文件，或按文件名查找。') :
